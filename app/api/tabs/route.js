@@ -8,12 +8,13 @@ const db = await mongoClient.db(process.env.MONGO_CLIENT_DB)
 var mongoCollection = await db.collection('tabs')
 
 export async function GET(request, { params }) {
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() 
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
-	if (!session?.userId) {
-		return Response.json({ error: "No userId in session." }, { status: 500 });
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
 	}
+	const { session, user } = authSession
 
 	let cursor = mongoCollection.find({
 		userId: ObjectId.createFromHexString(session['userId'])

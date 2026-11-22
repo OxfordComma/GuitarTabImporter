@@ -11,13 +11,13 @@ var mongoCollection = await db.collection('profiles')
 export async function GET(request, { params }) {
 
 	// Get user session
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() // you need to pass the headers object.
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
-
-	if (!session?.userId) {
-		return Response.json({ error: "No userId in session." }, { status: 500 });
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
 	}
+	const { session, user } = authSession
 
 	var record = await mongoCollection.findOne({
 		userId: new ObjectId(session.userId),
@@ -31,13 +31,13 @@ export async function POST(request, { params }) {
 	let body = await request.json()
 
 	// Get user session
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() // you need to pass the headers object.
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
-
-	if (!('userId' in session)) {
-		return Response.json({ error: "No userId in session." }, { status: 500 });
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
 	}
+	const { session, user } = authSession
 
 	if (!('profile' in body)) {
 		return Response.json({ error: "No profile in request body." }, { status: 500 });
@@ -64,13 +64,13 @@ export async function PUT(request, { params }) {
 	const searchParams = request.nextUrl.searchParams
 	const body = await request.json()
 
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() // you need to pass the headers object.
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
-
-	if (!('userId' in session)) {
-		return Response.json({ error: "No userId in session." }, { status: 500 });
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
 	}
+	const { session, user } = authSession
 
 	const { _id, ...addtoRecord } = body['profile']
 

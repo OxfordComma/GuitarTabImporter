@@ -6,9 +6,13 @@ const { google } = require('googleapis');
 export async function PUT(request, { params }) {
 	const body = await request.json()
 
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() 
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
+	}
+	const { session, user } = authSession
 
 	if (!('tab' in body)) {
 		return Response.json({ error: "No name in request body." }, { status: 500 });
@@ -59,9 +63,13 @@ export async function PUT(request, { params }) {
 export async function DELETE(request, { params }) {	
 	const body = await request.json()
 
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() 
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
+	}
+	const { session, user } = authSession
 
 	if (!('record' in body)) {
 		return Response.json({ error: "No record in request body." }, { status: 500 });

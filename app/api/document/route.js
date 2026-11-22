@@ -10,9 +10,13 @@ export async function PUT(request, { params }) {
 	const headerList = await headers();
     const mutableHeaders = new Headers(headerList);
 
-	const { session, user } = await auth.api.getSession({
+	const authSession = await auth.api.getSession({
 		headers: mutableHeaders
 	})
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
+	}
+	const { session, user } = authSession
 
 	let profile = await fetch(`${process.env.BETTER_AUTH_URL}/api/profile`, {
 		headers: mutableHeaders
@@ -507,9 +511,13 @@ export async function PUT(request, { params }) {
 export async function DELETE(request, { params }) {
 	const body = await request.json()
 
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() 
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
+	}
+	const { session, user } = authSession
 
 	if (!('record' in body)) {
 		return Response.json({ error: "No record in request body." }, { status: 500 });

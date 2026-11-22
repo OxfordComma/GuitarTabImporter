@@ -1,5 +1,4 @@
 import styles from "./page.module.css";
-import { authClient } from "@/lib/auth-client"
 import { redirect } from 'next/navigation'
 import { headers } from "next/headers";
 
@@ -10,8 +9,6 @@ import Header from "@/components/Header";
 export default async function Home({
 
 }) {
-  const session = await authClient.getSession();
-
   return (
     <AppShell
       padding="md"

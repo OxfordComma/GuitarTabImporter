@@ -69,9 +69,13 @@ export async function GET(request, { params }) {
 export async function PUT(request, { params }) {
 	const body = await request.json()
 
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() 
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
+	}
+	const { session, user } = authSession
 
 	let profile = await fetch(`${process.env.BETTER_AUTH_URL}/api/profile`, {
 		headers: await headers() // Have to pass headers to nested API calls
@@ -120,9 +124,13 @@ export async function PUT(request, { params }) {
 export async function POST(request, { params }) {
 	const body = await request.json()
 
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() 
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
+	}
+	const { session, user } = authSession
 
 	let profile = await fetch(`${process.env.BETTER_AUTH_URL}/api/profile`, {
 		headers: await headers() // Have to pass headers to nested API calls
@@ -170,9 +178,13 @@ export async function DELETE(request, { params }) {
 	// console.log('folder delete')
 	const body = await request.json()
 
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() 
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
+	}
+	const { session, user } = authSession
 
 	if (!('id' in body)) {
 		return Response.json({ error: "No id in request body." }, { status: 500 });

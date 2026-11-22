@@ -11,13 +11,13 @@ var mongoCollection = await db.collection('tabs')
 export async function GET(request, { params }) {
 
 	// Get user session
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() // you need to pass the headers object.
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
-
-	if (!session?.userId) {
-		return Response.json({ error: "No userId in session." }, { status: 500 });
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
 	}
+	const { session, user } = authSession
 
 	const searchParams = request.nextUrl.searchParams
 
@@ -49,13 +49,13 @@ export async function POST(request, { params }) {
 	let body = await request.json()
 
 	// Get user session
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() // you need to pass the headers object.
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
-
-	if (!session?.userId) {
-		return Response.json({ error: "No userId in session." }, { status: 500 });
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
 	}
+	const { session, user } = authSession
 
 	if (!('tab' in body)) {
 		return Response.json({ error: "No tab in request body." }, { status: 500 });
@@ -84,9 +84,13 @@ export async function PUT(request, { params }) {
 	const searchParams = request.nextUrl.searchParams
 	const body = await request.json()
 
-	const { session, user } = await auth.api.getSession({
-		headers: await headers() // you need to pass the headers object.
+	const authSession = await auth.api.getSession({
+		headers: await headers()
 	})
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
+	}
+	const { session, user } = authSession
 
 	if (!(searchParams.has('id'))) {
 		return Response.json({ error: "No id provided for collection." }, { status: 500 });
