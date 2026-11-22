@@ -117,11 +117,15 @@ export async function PUT(request, { params }) {
 
 	const result = await mongoCollection.findOneAndUpdate({
 		_id: ObjectId.createFromHexString(searchParams.get('id')),
+		userId: ObjectId.createFromHexString(session.userId),
 	}, {
 		'$set': newRecord
 	}, {
 		returnDocument: 'after'
 	})
+	if (!result) {
+		return Response.json({ error: "Not found." }, { status: 404 });
+	}
 	console.log(
 		`A document was updated with ObjectId ${result['_id']}.`
 	)
@@ -132,10 +136,22 @@ export async function PUT(request, { params }) {
 export async function DELETE(request, { params }) {
 	const searchParams = request.nextUrl.searchParams
 
+	const authSession = await auth.api.getSession({
+		headers: await headers()
+	})
+	if (!authSession) {
+		return Response.json({ error: "Not signed in." }, { status: 401 });
+	}
+	const { session } = authSession
+
 	if (searchParams.has('id')) {
 		const result = await mongoCollection.findOneAndDelete({
-			_id: ObjectId.createFromHexString(searchParams.get('id'))
+			_id: ObjectId.createFromHexString(searchParams.get('id')),
+			userId: ObjectId.createFromHexString(session.userId),
 		})
+		if (!result) {
+			return Response.json({ error: "Not found." }, { status: 404 });
+		}
 		console.log(
 			`A document was deleted with ObjectId ${result._id}.`
 		)

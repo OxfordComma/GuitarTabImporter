@@ -79,13 +79,17 @@ export async function PUT(request, { params }) {
 		userId: ObjectId.createFromHexString(session.userId),
 	}
 
+	// One profile per user, so look it up by the session's userId rather than a client-sent _id
 	const result = await mongoCollection.findOneAndUpdate({
-		_id: ObjectId.createFromHexString(_id),
+		userId: ObjectId.createFromHexString(session.userId),
 	}, {
 		'$set': newRecord
 	}, {
 		returnDocument: 'after'
 	})
+	if (!result) {
+		return Response.json({ error: "Not found." }, { status: 404 });
+	}
 	console.log(
 		`A document was updated with ObjectId ${result['_id']}.`
 	)
