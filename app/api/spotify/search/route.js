@@ -2,8 +2,17 @@ import client from "@/lib/db"; // Your MongoDB client
 
 import { getSpotifyClient} from "@/lib/spotifyclient";
 import { clean } from "@/lib/spotify";
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
 
 export async function GET(request) {
+    const authSession = await auth.api.getSession({
+        headers: await headers()
+    })
+    if (!authSession) {
+        return Response.json({ error: "Not signed in." }, { status: 401 });
+    }
+
     const { searchParams } = new URL(request.url);
     const trackName = searchParams.get('q');
     const artistName = searchParams.get('artist');

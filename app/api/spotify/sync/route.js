@@ -1,6 +1,15 @@
 import { getSpotifyClient } from "@/lib/spotifyclient";
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
 
 export async function PUT(request) {
+    const authSession = await auth.api.getSession({
+        headers: await headers()
+    })
+    if (!authSession) {
+        return Response.json({ error: "Not signed in." }, { status: 401 });
+    }
+
     const { playlistId, toBeAdded, toBeRemoved } = await request.json();
     const spotify = await getSpotifyClient(); // Using the helper from before
 
