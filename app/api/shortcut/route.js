@@ -47,7 +47,7 @@ export async function PUT(request, { params }) {
 	} = body['tab']
 
 	const shortcut = await drive.files.create({
-		resource: { 
+		requestBody: {
 			name: `${artistName} - ${songName}`,
 			mimeType: 'application/vnd.google-apps.shortcut',
 			shortcutDetails: {

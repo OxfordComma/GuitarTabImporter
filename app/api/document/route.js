@@ -1,5 +1,3 @@
-import { getSession } from "next-auth/react"
-
 const { google } = require('googleapis');
 import { auth } from "@/lib/auth"; 
 import { headers } from "next/headers"
@@ -91,7 +89,7 @@ export async function PUT(request, { params }) {
 	// Otherwise we're good to make a new one
 	else {
 		var googleDoc = await drive.files.create({
-			resource: {
+			requestBody: {
 				name: documentName,
 				mimeType: 'application/vnd.google-apps.document',
 				parents: [profile.libraryFolder]
@@ -145,7 +143,7 @@ export async function PUT(request, { params }) {
 	else {
 		let createHeader = await docs.documents.batchUpdate({
 			'documentId': googleDocsId,
-			'resource': {
+			'requestBody': {
 				'requests': [{
 					"createHeader": {
 						"sectionBreakLocation": {
@@ -163,7 +161,7 @@ export async function PUT(request, { params }) {
 
 		await docs.documents.batchUpdate({
 			'documentId': googleDocsId,
-			'resource': {
+			'requestBody': {
 				'requests': [{
 					'updateTextStyle': {
 						'range': {
@@ -485,7 +483,7 @@ export async function PUT(request, { params }) {
 	// console.log('updating doc')
 	let batchUpdateResponse = await docs.documents.batchUpdate({
 		'documentId': googleDocsId,
-		'resource': {
+		'requestBody': {
 			'requests': requests
 		}
 	})

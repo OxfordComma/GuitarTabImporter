@@ -25,20 +25,20 @@ export default async function RootLayout({
 
   return (
     <html lang="en"  {...mantineHtmlProps}>
-      <ErrorBoundary>
-        <head>
-          <ColorSchemeScript
-            defaultColorScheme="auto"
-          />
-        </head>
-          <TabsContextProvider>
-            <body style={{overflow: 'hidden'}}>
-              <MantineProvider defaultColorScheme="auto" theme={theme} >
-                  {children}
-              </MantineProvider>
-            </body>
-          </TabsContextProvider>
-      </ErrorBoundary>
+      <head>
+        <ColorSchemeScript
+          defaultColorScheme="auto"
+        />
+      </head>
+      <body style={{overflow: 'hidden'}}>
+        <MantineProvider defaultColorScheme="auto" theme={theme} >
+          <ErrorBoundary fallback={<p style={{ padding: 16 }}>Something went wrong. Try reloading the page.</p>}>
+            <TabsContextProvider>
+              {children}
+            </TabsContextProvider>
+          </ErrorBoundary>
+        </MantineProvider>
+      </body>
     </html>
   );
 }
