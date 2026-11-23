@@ -64,11 +64,12 @@ export async function POST(request, { params }) {
 		...body['record']
 	}
 
+	const now = new Date()
 	const newRecord = {
 		...addtoRecord,
 		userId: ObjectId.createFromHexString(session.userId),
-		createdTime: new Date(addtoRecord?.createdTime) ?? new Date(),
-		lastUpdatedTime: new Date(addtoRecord?.lastUpdatedTime) ?? new Date(),
+		createdTime: now,
+		lastUpdatedTime: now,
 	}
 
 	const result = await mongoCollection.insertOne(newRecord)
@@ -97,7 +98,8 @@ export async function PUT(request, { params }) {
 	if (!('record' in body)) {
 		return Response.json({ error: "No record in request body." }, { status: 500 });
 	}
-	const { _id, ...addtoRecord } = body['record']
+	// Timestamps are set by the server; ignore any the client sends
+	const { _id, createdTime, lastUpdatedTime, ...addtoRecord } = body['record']
 	//   for (const key of Object.keys(addtoRecord)) {
 	// 	if (key in addtoRecord) {
 	// 	  newRecord[key] = addtoRecord[key]
@@ -111,8 +113,7 @@ export async function PUT(request, { params }) {
 			tabId: ObjectId.createFromHexString(t['tabId'])
 		}) ),
 		userId: ObjectId.createFromHexString(session.userId),
-		// createdTime: new Date(addtoRecord?.createdTime) ?? new Date(),
-		// lastUpdatedTime: new Date(addtoRecord?.lastUpdatedTime) ?? new Date(),
+		lastUpdatedTime: new Date(),
 	}
 
 	const result = await mongoCollection.findOneAndUpdate({

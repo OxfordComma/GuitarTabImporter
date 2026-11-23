@@ -65,11 +65,12 @@ export async function POST(request, { params }) {
 		...body['tab']
 	}
 
+	const now = new Date()
 	const newRecord = {
 		...addtoRecord,
 		userId: ObjectId.createFromHexString(session.userId),
-		createdTime: new Date(addtoRecord?.createdTime) ?? new Date(),
-		lastUpdatedTime: new Date(addtoRecord?.lastUpdatedTime) ?? new Date(),
+		createdTime: now,
+		lastUpdatedTime: now,
 	}
 
 	const result = await mongoCollection.insertOne(newRecord)
@@ -98,7 +99,8 @@ export async function PUT(request, { params }) {
 	if (!('tab' in body)) {
 		return Response.json({ error: "No tab in request body." }, { status: 500 });
 	}
-	const { _id, ...addtoRecord } = body['tab']
+	// Timestamps are set by the server; ignore any the client sends
+	const { _id, createdTime, lastUpdatedTime, ...addtoRecord } = body['tab']
 	//   for (const key of Object.keys(addtoRecord)) {
 	// 	if (key in addtoRecord) {
 	// 	  newRecord[key] = addtoRecord[key]
@@ -108,8 +110,7 @@ export async function PUT(request, { params }) {
 	const newRecord = {
 		...addtoRecord,
 		userId: ObjectId.createFromHexString(session.userId),
-		createdTime: new Date(addtoRecord?.createdTime) ?? new Date(),
-		lastUpdatedTime: new Date(addtoRecord?.lastUpdatedTime) ?? new Date(),
+		lastUpdatedTime: new Date(),
 	}
 
 	const result = await mongoCollection.findOneAndUpdate({
