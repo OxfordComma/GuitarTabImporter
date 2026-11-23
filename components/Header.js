@@ -22,21 +22,19 @@ export default function Header ({
     ]
   }
 
-  function SignIn({}) {
-    return (<Button onClick={() => {
-      authClient.signIn.social({
-        provider: "google",
-        callbackURL: "/library"
-      }); 
-    }}>Sign In</Button>)
+  function signIn() {
+    authClient.signIn.social({
+      provider: "google",
+      callbackURL: "/library"
+    });
   }
 
-  function SignOut({}) {
-    return (<Button onClick={() => authClient.signOut({ 
+  function signOut() {
+    authClient.signOut({
       fetchOptions: { onSuccess: () => {
         router.push("/"); // redirect to login page
-      }
-    }}) }>Sign Out</Button>)
+      }}
+    });
   }
 
   
@@ -55,10 +53,10 @@ export default function Header ({
           session ? 
             <Group> 
               <Link href="/profile">{session['user']['email']}</Link>
-              <SignOut/> 
+              <Button onClick={signOut}>Sign Out</Button>
             </Group> : 
             <Group> 
-              <SignIn/>
+              <Button onClick={signIn}>Sign In</Button>
             </Group> 
           }
       </Group>
