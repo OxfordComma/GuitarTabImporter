@@ -35,8 +35,13 @@ function EditModal({ opened, close, tab, saveTab, isNewTab }) {
 		}
 	});
 
+	// Load the form each time the modal opens: blank for a new tab, otherwise the current tab
 	useEffect(() => {
-		if (tab) {
+		if (!opened) return;
+		if (isNewTab || !tab) {
+			form.reset();
+		}
+		else {
 			form.setValues({
 				_id: tab?._id ?? undefined,
 				artistName: tab?.artistName ?? "",
@@ -53,13 +58,7 @@ function EditModal({ opened, close, tab, saveTab, isNewTab }) {
 				tuning: tab?.tuning ?? "EADGBe"
 			});
 		}
-	}, [tab?._id]); // Only runs when the actual tab ID changes
-
-	useEffect(() => {
-		if (isNewTab) {
-			form.reset();
-		}
-	}, [isNewTab])
+	}, [opened]);
 
 	return (
 		<Modal opened={opened} onClose={close} title="Edit Tab" centered>
@@ -160,11 +159,15 @@ export default function Home({
 
 
 	async function saveTab(saveObj) {
+		// Decide from the data itself, not the isNewTab UI flag, so a stale flag can't blank an existing doc
+		const isNew = !saveObj._id;
 		setLoading(true);
 
 		saveObj = {
+			// Keep fields the edit form doesn't cover (e.g. columns) when editing an existing tab
+			...(isNew ? {} : activeTab),
 			...saveObj,
-			tabText: isNewTab ? "" : editorTextRef.current,
+			tabText: isNew ? "" : editorTextRef.current,
 			lastUpdatedTime: new Date(),
 		}
 		console.log('saving tab:', saveObj)
@@ -184,7 +187,7 @@ export default function Home({
 		}
 		setFooterText('Saving Tab...')
 
-		if (isNewTab) {
+		if (isNew) {
 			let savedTab = await fetch(`api/tab`, {
 				method: 'POST',
 				body: JSON.stringify({ tab: saveObj })
@@ -761,7 +764,7 @@ export default function Home({
 
 				<EditModal
 					opened={editModalOpened}
-					close={editModalHandlers.close}
+					close={() => { editModalHandlers.close(); setIsNewTab(false); }}
 					tab={activeTab}
 					saveTab={saveTab}
 					isNewTab={isNewTab}
