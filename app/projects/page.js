@@ -211,9 +211,12 @@ export default function Projects({ }) {
 				body: JSON.stringify({ name: activeProject['name'] })
 			}).then(r => r.json())
 
+			if (!projectPlaylist?.id) {
+				console.error('Could not create Spotify playlist:', projectPlaylist?.error)
+				return
+			}
 			console.log('project playlist created:', projectPlaylist)
-			const { id } = projectPlaylist.body;
-			spotifyPlaylistId = id;
+			spotifyPlaylistId = projectPlaylist.id;
 
 			let saveObj = {
 				...activeProject,

@@ -29,13 +29,14 @@ export async function GET(request) {
         return Response.json({ uri: cachedRecord.uri, source: 'cache' });
     }
     
-    const spotify = await getSpotifyClient();
-    
-    // Try searching with "studio" first to avoid 13-minute live versions
-    let res = await spotify.searchTracks(`track:"${trackName}" artist:"${artistName}"`, { limit: 5 });
-    
-    let tracks = res.body.tracks.items;
-    
+    let tracks;
+    try {
+        const spotify = await getSpotifyClient();
+        tracks = await spotify.searchTracks(`track:"${trackName}" artist:"${artistName}"`, { limit: 5 });
+    } catch (e) {
+        return Response.json({ error: e.message }, { status: e.status ?? 500 });
+    }
+
     // Try to find the track that matches the cleaned name
     let track = tracks.find(t => `${clean(t.artists[0].name)}-${clean(t.name)}` === cacheKey)
 
