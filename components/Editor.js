@@ -15,8 +15,24 @@ export default function Editor({ initialText, onTextChange, fontSize=12, disable
     const [pointer, setPointer] = useState(0);
     const textareaRef = useRef(null);
 
+	const debounceTimer = useRef(null);
+
+	// Text replaced from outside (e.g. formatting tools) goes into history so it can be undone
 	useEffect(() => {
+		if (initialText === editorText) return; // e.g. after a save the parent echoes back the same text
+		if (debounceTimer.current) clearTimeout(debounceTimer.current);
+
+		const cursor = textareaRef.current?.selectionStart || 0;
+		const newHistory = history.slice(0, pointer + 1);
+		// Snapshot any typing the debounce hadn't recorded yet, so undo returns to exactly what you had
+		if (newHistory[newHistory.length - 1]?.text !== editorText) {
+			newHistory.push({ text: editorText, cursor });
+		}
+		newHistory.push({ text: initialText, cursor });
+
 		setEditorText(initialText);
+		setHistory(newHistory);
+		setPointer(newHistory.length - 1);
 	}, [initialText]);
 
 	// Update history when text changes (ignoring programmatic updates from undo/redo)
@@ -28,8 +44,6 @@ export default function Editor({ initialText, onTextChange, fontSize=12, disable
 		setHistory([...newHistory, { text: newText, cursor: cursorPos }]);
 		setPointer(newHistory.length);
 	};
-
-	const debounceTimer = useRef(null);
 
 	const updateHistoryDebounced = (newText) => {
 		// Clear any existing timer

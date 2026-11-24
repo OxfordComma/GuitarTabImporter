@@ -272,6 +272,20 @@ export default function Home({
 		setActiveTab();
 	}
 
+	// Run a text transform (formatting tools) on the editor text and mark the tab as modified
+	function applyTool(transform) {
+		if (!activeTab) return;
+		const newText = transform(editorTextRef.current);
+		editorTextRef.current = newText;
+		setActiveTab({ ...activeTab, tabText: newText });
+		setModified(true);
+	}
+
+	function changeFontSize(delta) {
+		setActiveTab({ ...activeTab, fontSize: activeTab.fontSize + delta });
+		setModified(true);
+	}
+
 	function newMenu() {
 		setIsNewTab(true)
 		editModalHandlers.open()
@@ -410,42 +424,26 @@ export default function Home({
 						</Menu.Target>
 						<Menu.Dropdown>
 							<Menu.Item
-								onClick={() => {
-									const newText = formatRawTabs(editorTextRef.current, 2);
-									editorTextRef.current = newText;
-									setActiveTab({ ...activeTab, tabText: newText } );
-								}}
-								disabled={userTabs.length === 0}
+								onClick={() => applyTool(text => formatRawTabs(text, 2))}
+								disabled={!activeTab}
 							>
 								Format 2 chords per line
 							</Menu.Item>
 							<Menu.Item
-								onClick={() => {
-									const newText = formatRawTabs(editorTextRef.current, 4);
-									editorTextRef.current = newText;
-									setActiveTab({ ...activeTab, tabText: newText } );
-								}}
-								disabled={userTabs.length === 0}
+								onClick={() => applyTool(text => formatRawTabs(text, 4))}
+								disabled={!activeTab}
 							>
 								Format 4 chords per line
 							</Menu.Item>
 							<Menu.Item
-								onClick={() => { 
-									const newText = `${editorTextRef.current}\n${getTabStaff()}`;
-									editorTextRef.current = newText;
-									setActiveTab({ ...activeTab, tabText: newText } )
-								}}
-								disabled={userTabs.length === 0}
+								onClick={() => applyTool(text => `${text}\n${getTabStaff()}`)}
+								disabled={!activeTab}
 							>
 								Add tab staff
 							</Menu.Item>
 							<Menu.Item
-								onClick={() => { 
-									const newText = `${editorTextRef.current}\n${getChordList(editorTextRef.current).join('\t')}`;
-									editorTextRef.current = newText;
-									setActiveTab({ ...activeTab, tabText: newText } )
-								}}
-								disabled={userTabs.length === 0}
+								onClick={() => applyTool(text => `${text}\n${getChordList(text).join('\t')}`)}
+								disabled={!activeTab}
 							>
 								Create chord list
 							</Menu.Item>
@@ -731,7 +729,12 @@ export default function Home({
 							}
 							// leftSection={<IconSettings size={16} stroke={1.5} />}
 							onClick={() => {
-								if (activeTab && modified) activeTab.tabText = editorTextRef.current;
+								// Keep unsaved changes (text, font size) in the tab list. activeTab may be a copy
+							// (tools and font size replace it), so write back by id rather than mutating it.
+							if (activeTab && modified) {
+								const unsaved = { ...activeTab, tabText: editorTextRef.current };
+								setUserTabs(userTabs.map(t => t['_id'] === activeTab['_id'] ? unsaved : t));
+							}
 								setActiveTab(tab);
 								setModified(false);
 								editorTextRef.current = tab['tabText']
@@ -746,9 +749,9 @@ export default function Home({
 				<AppShell.Section>
 					<Group gap={0} pl={15} pr={15} style={{ borderBottom: '1px solid var(--app-shell-border-color)' }} h="auto">
 						{activeTab && <Group>
-							<Button h="auto" onClick={() => setActiveTab({ ...activeTab, fontSize: activeTab.fontSize - 0.5})}>-</Button>
+							<Button h="auto" onClick={() => changeFontSize(-0.5)}>-</Button>
 							<Text w={15} m={0} align="center">{activeTab?.fontSize}</Text>
-							<Button h="auto" onClick={() => setActiveTab({ ...activeTab, fontSize: activeTab.fontSize + 0.5})}>+</Button>
+							<Button h="auto" onClick={() => changeFontSize(0.5)}>+</Button>
 						</Group>}
 						<Group flex={1} justify='center' >
 							<Text >
