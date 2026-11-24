@@ -3,7 +3,7 @@ import { useState, useContext, useEffect, useRef } from 'react'
 import Header from '@/components/Header';
 import { TabsContext } from 'components/Context.js'
 
-import { AppShell, Box, Button, Center, Flex, Group, Indicator, Menu, NavLink, NumberInput, Stack, Text, Textarea, Modal, TextInput, Select, Checkbox, Progress, Burger, LoadingOverlay, Loader } from '@mantine/core';
+import { AppShell, Box, Button, Flex, Group, Indicator, Menu, NavLink, NumberInput, Stack, Text, Textarea, Modal, TextInput, Select, Checkbox, Progress, Burger, LoadingOverlay } from '@mantine/core';
 import { useScrollIntoView } from '@mantine/hooks';
 import { sortBy, orderBy, filter } from 'lodash';
 import { useForm } from '@mantine/form';
@@ -78,6 +78,16 @@ function EditModal({ opened, close, tab, saveTab, isNewTab }) {
 	)
 }
 
+// fetch + JSON parse that throws on a non-2xx response, using the API's { error } message when present
+async function requestJson(url, options) {
+	const res = await fetch(url, options)
+	const data = await res.json().catch(() => null)
+	if (!res.ok) {
+		throw new Error(data?.error ?? `${options?.method ?? 'GET'} ${url} failed (${res.status})`)
+	}
+	return data
+}
+
 function DeleteModal({ opened, close, tab, deleteTab }) {
 	const form = useForm({
 		initialValues: {
@@ -118,6 +128,7 @@ export default function Home({
 	// const [editorText, setEditorText] = useState("")
     const [syncStatus, setSyncStatus] = useState({ current: 0, total: 0, label: '' });
 	const [footerText, setFooterText] = useState();
+	const [saveError, setSaveError] = useState(null);
 	const [loading, setLoading] = useState(false);
 	
 	const editorTextRef = useRef("");
@@ -162,6 +173,7 @@ export default function Home({
 		// Decide from the data itself, not the isNewTab UI flag, so a stale flag can't blank an existing doc
 		const isNew = !saveObj._id;
 		setLoading(true);
+		setSaveError(null);
 
 		saveObj = {
 			// Keep fields the edit form doesn't cover (e.g. columns) when editing an existing tab
@@ -170,64 +182,69 @@ export default function Home({
 			tabText: isNew ? "" : editorTextRef.current,
 			lastUpdatedTime: new Date(),
 		}
-		console.log('saving tab:', saveObj)
-		setFooterText('Exporting Tab...')
 
-		// Export to Google Docs
-		let exportedDocument = await fetch(`api/document`, {
-			method: 'PUT',
-			body: JSON.stringify({ tab: saveObj })
-		}).then(r => r.json())
-
-		console.log('exported tab:', exportedDocument)
-
-		saveObj = {
-			...saveObj,
-			googleDocsId: exportedDocument.id,
-		}
-		setFooterText('Saving Tab...')
-
-		if (isNew) {
-			let savedTab = await fetch(`api/tab`, {
-				method: 'POST',
+		try {
+			// Export to Google Docs first. If it fails, stop: saving without a doc id
+			// would make the next save create a duplicate Google Doc.
+			setFooterText('Exporting Tab...')
+			const exportedDocument = await requestJson(`api/document`, {
+				method: 'PUT',
 				body: JSON.stringify({ tab: saveObj })
-			}).then(r => r.json())
-
-			console.log('new tab saved:', savedTab)
+			})
+			if (!exportedDocument?.id) {
+				throw new Error('Google Docs export did not return a document id.')
+			}
 
 			saveObj = {
 				...saveObj,
-				'_id': savedTab['insertedId'],
+				googleDocsId: exportedDocument.id,
+			}
+			setFooterText('Saving Tab...')
+
+			if (isNew) {
+				const savedTab = await requestJson(`api/tab`, {
+					method: 'POST',
+					body: JSON.stringify({ tab: saveObj })
+				})
+
+				saveObj = {
+					...saveObj,
+					'_id': savedTab['insertedId'],
+				}
+
+				setUserTabs(
+					[saveObj, ...userTabs]
+				)
+				editorTextRef.current = ""
+
+				setActiveTab(saveObj)
+			}
+			else {
+				await requestJson(`api/tab?id=${saveObj['_id']}`, {
+					method: 'PUT',
+					body: JSON.stringify({ tab: saveObj })
+				})
+
+				setUserTabs(
+					userTabs.map(t => t['_id'] === saveObj['_id'] ? saveObj : t)
+				)
+
+				setActiveTab(saveObj)
 			}
 
-			setUserTabs(
-				[saveObj, ...userTabs]
-			)
-			editorTextRef.current = ""
-
-			setActiveTab(saveObj)
+			setIsNewTab(false)
+			setModified(false)
+			setFooterText('')
 		}
-		else {
-			let savedTab = await fetch(`api/tab?id=${saveObj['_id']}`, {
-				method: 'PUT',
-				body: JSON.stringify({ tab: saveObj })
-			}).then(r => r.json())
-
-			console.log('existing tab saved:', savedTab)
-
-			setUserTabs(
-				userTabs.map(t => t['_id'] === saveObj['_id'] ? saveObj : t)
-			)
-
-			setActiveTab(saveObj)
-
-		}	
-
-		setIsNewTab(false)
-		setModified(false)
-		setFooterText('')
-		setLoading(false);
-
+		catch (e) {
+			// Leave the editor and the unsaved indicator as they are so nothing is lost
+			console.error('Save failed:', e)
+			setFooterText('')
+			setSaveError(`Save failed: ${e.message}`)
+		}
+		finally {
+			setLoading(false);
+		}
 	}
 
 	async function deleteTab(deleteObj) {
@@ -745,21 +762,19 @@ export default function Home({
 					</Group>
 				</AppShell.Section>
 
-				<AppShell.Section h="95%" grow style={{ overflow: 'none' }}>
-					{loading ? 
-						<Center h="100%">
-							<Loader/>
-						</Center> : 
-						<Editor
-							key={activeTab?.['_id']}
-							initialText={activeTab?.tabText ?? ""}
-							fontSize={activeTab?.['fontSize']}
-							onTextChange={(val) => {
-								editorTextRef.current = val;
-								if (!modified) setModified(true);
-							}}
-						/>
-					}
+				<AppShell.Section h="95%" grow pos="relative" style={{ overflow: 'none' }}>
+					{/* Overlay instead of unmounting, so the editor keeps its text if a save fails */}
+					<LoadingOverlay visible={loading} />
+					<Editor
+						key={activeTab?.['_id']}
+						initialText={activeTab?.tabText ?? ""}
+						fontSize={activeTab?.['fontSize']}
+						disabled={loading}
+						onTextChange={(val) => {
+							editorTextRef.current = val;
+							if (!modified) setModified(true);
+						}}
+					/>
 				</AppShell.Section>
 
 				<EditModal
@@ -780,6 +795,7 @@ export default function Home({
 			<AppShell.Footer>
 				<Group h="100%" justify='flex-end' align='center' wrap="nowrap" >
 					{footerText && <Text>{footerText}</Text>}
+					{saveError && <Text c="red" mr="sm">{saveError}</Text>}
 					{syncStatus.total > 0 && (<Group w="fit-content" wrap="nowrap">
 						<Text>{syncStatus.label}</Text>
 						<Progress w={300} justify="center" flex={1} value={(syncStatus.current / syncStatus.total) * 100} animated mr="sm" />
