@@ -3,7 +3,7 @@ import { useState, useContext, useEffect, useRef } from 'react'
 import Header from '@/components/Header';
 import { TabsContext } from 'components/Context.js'
 
-import { AppShell, Box, Button, Flex, Group, Indicator, Menu, NavLink, NumberInput, Stack, Text, Textarea, Modal, TextInput, Select, Checkbox, Progress, Burger, LoadingOverlay } from '@mantine/core';
+import { Anchor, AppShell, Box, Button, Flex, Group, Indicator, Menu, NavLink, NumberInput, Stack, Text, Textarea, Modal, TextInput, Select, Checkbox, Progress, Burger, LoadingOverlay } from '@mantine/core';
 import { useScrollIntoView } from '@mantine/hooks';
 import { sortBy, orderBy, filter } from 'lodash';
 import { useForm } from '@mantine/form';
@@ -117,7 +117,12 @@ export default function Home({
 	const [tabs, setTabs] = useState([]);
 	const [activeTab, setActiveTab] = useState();
 
-	const [modified, setModified] = useState(false);
+	// Ids of tabs with unsaved changes, so each keeps its indicator after switching away
+	const [unsavedIds, setUnsavedIds] = useState(() => new Set());
+	const modified = !!activeTab?._id && unsavedIds.has(activeTab._id);
+	// Google Doc id of the most recent successful save, for the "Saved · Open in Docs" status
+	const [savedDocId, setSavedDocId] = useState(null);
+	const saveShortcutRef = useRef(null);
 	const [sortStatus, setSortStatus] = useState({ 
 		columnName: 'lastUpdatedTime',
 		columnAccessor: d => new Date(d['lastUpdatedTime']),
@@ -233,7 +238,8 @@ export default function Home({
 			}
 
 			setIsNewTab(false)
-			setModified(false)
+			markSaved(saveObj['_id'])
+			setSavedDocId(saveObj.googleDocsId)
 			setFooterText('')
 		}
 		catch (e) {
@@ -268,9 +274,52 @@ export default function Home({
 		setUserTabs(
 			userTabs.filter(t => t['_id'] !== deleteObj['_id'])
 		)
+		markSaved(deleteObj['_id']) // nothing left to save
 		
 		setActiveTab();
 	}
+
+	function markUnsaved(id) {
+		if (!id) return;
+		setUnsavedIds(prev => prev.has(id) ? prev : new Set(prev).add(id));
+	}
+
+	function markSaved(id) {
+		setUnsavedIds(prev => {
+			if (!prev.has(id)) return prev;
+			const next = new Set(prev);
+			next.delete(id);
+			return next;
+		});
+	}
+
+	// Warn before reloading/closing the page while any tab has unsaved changes
+	useEffect(() => {
+		if (unsavedIds.size === 0) return;
+		const onBeforeUnload = (event) => {
+			event.preventDefault();
+			event.returnValue = '';
+		};
+		window.addEventListener('beforeunload', onBeforeUnload);
+		return () => window.removeEventListener('beforeunload', onBeforeUnload);
+	}, [unsavedIds]);
+
+	// ⌘S / Ctrl+S saves the current tab. The ref always holds the latest state.
+	useEffect(() => {
+		saveShortcutRef.current = () => {
+			if (activeTab && !loading && !editModalOpened) saveTab(activeTab);
+		};
+	});
+	useEffect(() => {
+		const onKeyDown = (event) => {
+			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+				event.preventDefault(); // don't open the browser's "Save page" dialog
+				saveShortcutRef.current?.();
+			}
+		};
+		window.addEventListener('keydown', onKeyDown);
+		return () => window.removeEventListener('keydown', onKeyDown);
+	}, []);
 
 	// Run a text transform (formatting tools) on the editor text and mark the tab as modified
 	function applyTool(transform) {
@@ -278,12 +327,12 @@ export default function Home({
 		const newText = transform(editorTextRef.current);
 		editorTextRef.current = newText;
 		setActiveTab({ ...activeTab, tabText: newText });
-		setModified(true);
+		markUnsaved(activeTab._id);
 	}
 
 	function changeFontSize(delta) {
 		setActiveTab({ ...activeTab, fontSize: activeTab.fontSize + delta });
-		setModified(true);
+		markUnsaved(activeTab._id);
 	}
 
 	function newMenu() {
@@ -720,7 +769,7 @@ export default function Home({
 							key={tab['_id']}
 							ref={activeTab && (tab['_id'] === activeTab['_id']) ? targetRef : null}
 							label={
-								<Indicator offset={5} color='red' disabled={!(activeTab && (tab['_id'] === activeTab['_id']) && modified)}>
+								<Indicator offset={5} color='red' disabled={!unsavedIds.has(tab['_id'])}>
 									<Stack gap={0}>
 										<Text fz="14">{tab['songName']}</Text>
 										<Text fz="12">{tab['artistName']}</Text>
@@ -736,7 +785,6 @@ export default function Home({
 								setUserTabs(userTabs.map(t => t['_id'] === activeTab['_id'] ? unsaved : t));
 							}
 								setActiveTab(tab);
-								setModified(false);
 								editorTextRef.current = tab['tabText']
 							}}
 							active={activeTab && tab['_id'] === activeTab['_id']}
@@ -775,7 +823,7 @@ export default function Home({
 						disabled={loading}
 						onTextChange={(val) => {
 							editorTextRef.current = val;
-							if (!modified) setModified(true);
+							markUnsaved(activeTab?._id);
 						}}
 					/>
 				</AppShell.Section>
@@ -799,6 +847,11 @@ export default function Home({
 				<Group h="100%" justify='flex-end' align='center' wrap="nowrap" >
 					{footerText && <Text>{footerText}</Text>}
 					{saveError && <Text c="red" mr="sm">{saveError}</Text>}
+					{!saveError && !loading && !modified && savedDocId && activeTab?.googleDocsId === savedDocId && (
+						<Text mr="sm">
+							Saved ✓ · <Anchor href={`https://docs.google.com/document/d/${savedDocId}/edit`} target="_blank" rel="noopener noreferrer">Open in Docs</Anchor>
+						</Text>
+					)}
 					{syncStatus.total > 0 && (<Group w="fit-content" wrap="nowrap">
 						<Text>{syncStatus.label}</Text>
 						<Progress w={300} justify="center" flex={1} value={(syncStatus.current / syncStatus.total) * 100} animated mr="sm" />
