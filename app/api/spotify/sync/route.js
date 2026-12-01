@@ -1,4 +1,4 @@
-import { getSpotifyClient } from "@/lib/spotifyclient";
+import { getSpotifyClient, errorStatus } from "@/lib/spotifyclient";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 
@@ -11,20 +11,18 @@ export async function PUT(request) {
     }
 
     const { playlistId, toBeAdded, toBeRemoved } = await request.json();
-    const spotify = await getSpotifyClient(); // Using the helper from before
+    try {
+        const spotify = await getSpotifyClient();
 
-    // Batch Add (100 at a time)
-    if (toBeAdded?.length) {
-        for (let i = 0; i < toBeAdded.length; i += 100) {
-            await spotify.addTracksToPlaylist(playlistId, toBeAdded.slice(i, i + 100));
+        // The client batches these into requests of 100
+        if (toBeAdded?.length) {
+            await spotify.addTracksToPlaylist(playlistId, toBeAdded);
         }
-    }
-
-    // Batch Remove
-    if (toBeRemoved?.length) {
-        for (let i = 0; i < toBeRemoved.length; i += 100) {
-            await spotify.removeTracksFromPlaylist(playlistId, toBeRemoved.slice(i, i + 100).map(u => ({ uri: u })));
+        if (toBeRemoved?.length) {
+            await spotify.removeTracksFromPlaylist(playlistId, toBeRemoved);
         }
+    } catch (e) {
+        return Response.json({ error: e.message }, { status: errorStatus(e) });
     }
 
     return Response.json({ success: true });

@@ -363,9 +363,12 @@ export default function Home({
 				body: JSON.stringify({ name: "Library" })
 			}).then(r => r.json())
 
-			console.log('library playlist created:', projectPlaylist)
-			const { id } = libraryPlaylist.body;
-			spotifyPlaylistId = id;
+			if (!libraryPlaylist?.id) {
+				console.error('Could not create Spotify playlist:', libraryPlaylist?.error)
+				return
+			}
+			console.log('library playlist created:', libraryPlaylist)
+			spotifyPlaylistId = libraryPlaylist.id;
 
 			let saveObj = {
 				...profile,
