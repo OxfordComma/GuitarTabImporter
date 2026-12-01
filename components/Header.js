@@ -39,22 +39,23 @@ export default function Header ({
 
   
   return (
-    <Group flex={1} h="100%" px="md">
+    <Group flex={1} h="100%" px={{ base: 'xs', sm: 'md' }} gap="sm" wrap="nowrap" miw={0}>
       <Anchor size='xl' c='white' fw={1000} href='/' component={Link}>TABR</Anchor>
-      { 
+      {
         headings.map(h => (
           <Anchor c='white' key={h['title']} href={h['href']} component={Link}>{h['title']}</Anchor>
         ))
       }
-      <Group ml="auto" >
-        { 
-          isPending ? 
-            <Loader /> : 
-          session ? 
-            <Group> 
-              <Link href="/profile">{session['user']['email']}</Link>
-              <Button onClick={signOut}>Sign Out</Button>
-            </Group> : 
+      <Group ml="auto" wrap="nowrap">
+        {
+          isPending ?
+            <Loader /> :
+          session ?
+            <Group wrap="nowrap" gap="sm">
+              {/* The email doesn't fit next to the nav links on phones */}
+              <Anchor href="/profile" component={Link} visibleFrom="sm">{session['user']['email']}</Anchor>
+              <Button onClick={signOut} size="compact-md">Sign Out</Button>
+            </Group> :
             <Group> 
               <Button onClick={signIn}>Sign In</Button>
             </Group> 

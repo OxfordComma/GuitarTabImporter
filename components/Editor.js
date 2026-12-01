@@ -298,7 +298,7 @@ export default function Editor({ initialText, onTextChange, fontSize=12, disable
 	return (<Textarea
 		ref={textareaRef}
 		variant='unstyled'
-		ml={15} mr={15}
+		px={15} // padding, not margins: margins plus w=100% made the editor wider than the screen
 		w="100%"
 		styles={{
 			root: {
@@ -315,8 +315,16 @@ export default function Editor({ initialText, onTextChange, fontSize=12, disable
 				fontFamily: 'var(--mantine-font-family-monospace)',
 				fontSize: `${fontSize+4}px`,
 				lineHeight: '1.25',
+				// Never wrap: chords are aligned above lyrics by column, so scroll sideways instead
+				whiteSpace: 'pre',
+				overflowX: 'auto',
 			},
 		}}
+		wrap="off"
+		// Mobile keyboards would otherwise capitalize and "correct" chords and lyrics
+		autoCapitalize="off"
+		autoCorrect="off"
+		autoComplete="off"
 
 		value={editorText}
 		onKeyDown={handleKeyDown}

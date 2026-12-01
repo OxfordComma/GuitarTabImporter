@@ -7,7 +7,7 @@ import { Anchor, AppShell, Box, Button, Flex, Group, Indicator, Menu, NavLink, N
 import { useScrollIntoView } from '@mantine/hooks';
 import { sortBy, orderBy, filter } from 'lodash';
 import { useForm } from '@mantine/form';
-import { useDisclosure } from '@mantine/hooks';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { IconCheck, IconTriangle, IconTriangleInverted } from '@tabler/icons-react';
 import Editor from '@/components/Editor';
 
@@ -141,6 +141,8 @@ export default function Home({
 	const [editModalOpened, editModalHandlers] = useDisclosure();
 	const [deleteModalOpened, deleteModalHandlers] = useDisclosure();
 	const [sidebarOpened, sidebarHandlers] = useDisclosure(true);
+	// Below the navbar's 'xs' breakpoint the tab list covers the whole screen (phones)
+	const isPhone = useMediaQuery('(max-width: 36em)');
 
 	const { scrollIntoView, targetRef, scrollableRef } = useScrollIntoView({
 		duration: 200,
@@ -223,6 +225,7 @@ export default function Home({
 				editorTextRef.current = ""
 
 				setActiveTab(saveObj)
+				if (isPhone) sidebarHandlers.close(); // show the new tab's editor
 			}
 			else {
 				await requestJson(`api/tab?id=${saveObj['_id']}`, {
@@ -786,6 +789,8 @@ export default function Home({
 							}
 								setActiveTab(tab);
 								editorTextRef.current = tab['tabText']
+								// On phones the list covers the editor, so get out of the way
+								if (isPhone) sidebarHandlers.close();
 							}}
 							active={activeTab && tab['_id'] === activeTab['_id']}
 						/>
@@ -795,18 +800,19 @@ export default function Home({
 
 			<AppShell.Main h="100%" >
 				<AppShell.Section>
-					<Group gap={0} pl={15} pr={15} style={{ borderBottom: '1px solid var(--app-shell-border-color)' }} h="auto">
-						{activeTab && <Group>
-							<Button h="auto" onClick={() => changeFontSize(-0.5)}>-</Button>
-							<Text w={15} m={0} align="center">{activeTab?.fontSize}</Text>
-							<Button h="auto" onClick={() => changeFontSize(0.5)}>+</Button>
+					<Group gap="xs" px={15} py={4} wrap="nowrap" style={{ borderBottom: '1px solid var(--app-shell-border-color)' }} h="auto">
+						{activeTab && <Group gap={4} wrap="nowrap">
+							{/* compact-md keeps these big enough to tap */}
+							<Button size="compact-md" onClick={() => changeFontSize(-0.5)} aria-label="Decrease font size">-</Button>
+							<Text miw={32} m={0} ta="center">{activeTab?.fontSize}</Text>
+							<Button size="compact-md" onClick={() => changeFontSize(0.5)} aria-label="Increase font size">+</Button>
 						</Group>}
-						<Group flex={1} justify='center' >
-							<Text >
+						<Group flex={1} justify='center' miw={0}>
+							<Text truncate="end">
 								{activeTab && `${activeTab['songName'].replaceAll(/[ ',.]/g, '').toLowerCase()}.${activeTab['artistName'].replaceAll(/[ ',.]/g, '').toLowerCase()}.tab`}
 							</Text>
 						</Group>
-						<Group ml="auto">
+						<Group ml="auto" gap="xs" wrap="nowrap">
 							{activeTab && activeTab['capo'] > 0 && (<Text>capo {activeTab['capo']} </Text>)}
 							{activeTab && activeTab['tuning'] && (<Text>{activeTab['tuning']} </Text>)}
 						</Group>
@@ -844,17 +850,17 @@ export default function Home({
 			</AppShell.Main>
 
 			<AppShell.Footer>
-				<Group h="100%" justify='flex-end' align='center' wrap="nowrap" >
-					{footerText && <Text>{footerText}</Text>}
-					{saveError && <Text c="red" mr="sm">{saveError}</Text>}
+				<Group h="100%" px="xs" gap="xs" justify='flex-end' align='center' wrap="nowrap" >
+					{footerText && <Text size="sm" truncate="end">{footerText}</Text>}
+					{saveError && <Text size="sm" c="red" truncate="end" title={saveError}>{saveError}</Text>}
 					{!saveError && !loading && !modified && savedDocId && activeTab?.googleDocsId === savedDocId && (
-						<Text mr="sm">
+						<Text size="sm" truncate="end">
 							Saved ✓ · <Anchor href={`https://docs.google.com/document/d/${savedDocId}/edit`} target="_blank" rel="noopener noreferrer">Open in Docs</Anchor>
 						</Text>
 					)}
 					{syncStatus.total > 0 && (<Group w="fit-content" wrap="nowrap">
-						<Text>{syncStatus.label}</Text>
-						<Progress w={300} justify="center" flex={1} value={(syncStatus.current / syncStatus.total) * 100} animated mr="sm" />
+						<Text size="sm" truncate="end">{syncStatus.label}</Text>
+						<Progress w={{ base: 100, sm: 300 }} value={(syncStatus.current / syncStatus.total) * 100} animated />
 					</Group>)}
 				</Group>
 			</AppShell.Footer>

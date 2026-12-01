@@ -11,6 +11,14 @@ export const metadata = {
   description: 'TABR - The All-In-One Band Repository',
 }
 
+// maximumScale stops iOS Safari from auto-zooming when the editor (font < 16px) is focused.
+// iOS still allows pinch-zoom; some Android browsers will not.
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+}
+
 const theme = createTheme({
   fontFamily: 'Georgia',
   fontFamilyMonospace: 'Monaco, Courier, monospace',
