@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth"; 
+import { getProviderAccessToken } from "@/lib/oauth";
 import { headers } from "next/headers"
 import { ObjectId } from 'mongodb'
 
@@ -91,12 +92,7 @@ export async function PUT(request, { params }) {
 		return Response.json({ error: "No library folder in profile." }, { status: 500 });
 	}
 
-	const account = await auth.api.getAccessToken({
-		body: {
-			providerId: "google"
-		},
-		headers: await headers() 
-	});
+	const account = await getProviderAccessToken("google");
   
   	const oauth2Client = new google.auth.OAuth2(
 		process.env.AUTH_GOOGLE_CLIENT_ID, 
@@ -145,12 +141,7 @@ export async function POST(request, { params }) {
 		return Response.json({ error: "No library folder in profile." }, { status: 500 });
 	}
 
-	const account = await auth.api.getAccessToken({
-		body: {
-			providerId: "google"
-		},
-		headers: await headers() 
-	});
+	const account = await getProviderAccessToken("google");
   
   	const oauth2Client = new google.auth.OAuth2(
 		process.env.AUTH_GOOGLE_CLIENT_ID, 
@@ -195,12 +186,7 @@ export async function DELETE(request, { params }) {
 	} = body;
 
 	// console.log('folder delete body:', body, session)	
-	const account = await auth.api.getAccessToken({
-		body: {
-			providerId: "google"
-		},
-		headers: await headers() 
-	});
+	const account = await getProviderAccessToken("google");
   
   	const oauth2Client = new google.auth.OAuth2(
 		process.env.AUTH_GOOGLE_CLIENT_ID, 

@@ -1,4 +1,4 @@
-import { getSpotifyClient } from "@/lib/spotifyclient";
+import { getSpotifyClient, errorStatus } from "@/lib/spotifyclient";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 
@@ -22,7 +22,7 @@ export async function PUT(request) {
             await spotify.removeTracksFromPlaylist(playlistId, toBeRemoved);
         }
     } catch (e) {
-        return Response.json({ error: e.message }, { status: e.status ?? 500 });
+        return Response.json({ error: e.message }, { status: errorStatus(e) });
     }
 
     return Response.json({ success: true });

@@ -1,6 +1,6 @@
 import client from "@/lib/db"; // Your MongoDB client
 
-import { getSpotifyClient} from "@/lib/spotifyclient";
+import { getSpotifyClient, errorStatus } from "@/lib/spotifyclient";
 import { clean } from "@/lib/spotify";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
@@ -34,7 +34,7 @@ export async function GET(request) {
         const spotify = await getSpotifyClient();
         tracks = await spotify.searchTracks(`track:"${trackName}" artist:"${artistName}"`, { limit: 5 });
     } catch (e) {
-        return Response.json({ error: e.message }, { status: e.status ?? 500 });
+        return Response.json({ error: e.message }, { status: errorStatus(e) });
     }
 
     // Try to find the track that matches the cleaned name
