@@ -11,7 +11,6 @@ import PickerButton from "@/components/PickerButton"
 // import SpotifySync from '@/components/SpotifySync';
 import { TabsContext } from 'components/Context.js'
 
-import { syncToSpotify } from '@/lib/spotify';
 import { update } from 'lodash';
 
 export default function Home({

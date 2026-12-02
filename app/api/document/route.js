@@ -1,6 +1,7 @@
 const { google } = require('googleapis');
 import { auth } from "@/lib/auth"; 
 import { getProviderAccessToken } from "@/lib/oauth";
+import { deleteDriveFile } from "@/lib/drive";
 import { headers } from "next/headers"
 
 // Update a record at a specific ID
@@ -535,9 +536,5 @@ export async function DELETE(request, { params }) {
 		googleDocsId
 	} = body['record']
 
-	var googleDoc = await drive.files.delete({
-		fileId: googleDocsId,
-	})
-
-	return Response.json(googleDoc)
+	return deleteDriveFile(drive, googleDocsId)
 }

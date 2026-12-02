@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth"; 
 import { getProviderAccessToken } from "@/lib/oauth";
+import { deleteDriveFile } from "@/lib/drive";
 import { headers } from "next/headers"
 
 const { google } = require('googleapis');
@@ -89,9 +90,5 @@ export async function DELETE(request, { params }) {
 		id
 	} = body['record']
 
-	var googleDoc = await drive.files.delete({
-		fileId: id,
-	})
-
-	return Response.json(googleDoc)
+	return deleteDriveFile(drive, id)
 }

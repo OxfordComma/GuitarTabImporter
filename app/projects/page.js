@@ -2,19 +2,19 @@
 import { TabsContext } from 'components/Context.js'
 import { useState, useEffect, useContext } from 'react'
 import Header from '@/components/Header';
-import { AppShell, Box, Button, Center, Flex, Group, Indicator, Menu, NavLink, NumberInput, Stack, Text, Textarea, Modal, TextInput, Select, Checkbox, Progress, Burger } from '@mantine/core';
+import { AppShell, Button, Group, Menu, NavLink, Stack, Text, Modal, TextInput, Select, Burger } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { useForm } from '@mantine/form';
 import Editor from '@/components/Editor';
-import { syncToSpotify } from '@/lib/spotify';
+import StatusFooter from '@/components/StatusFooter';
+import { updateSpotifyPlaylist } from '@/lib/spotify';
+import { requestJson } from '@/lib/request';
+import { useOperation } from '@/lib/useOperation';
 
 
 function OpenModal({ opened, close, projects, submit }) {
 	const form = useForm({
-		initialValues: {
-			// _id: undefined,
-			// name: ""
-		}
+		initialValues: {}
 	});
 	const [projectId, setProjectId] = useState();
 
@@ -29,7 +29,7 @@ function OpenModal({ opened, close, projects, submit }) {
 							label: `${p?.name}`
 						}))}
 						value={projectId}
-						onChange={(value, option) => setProjectId(value)}
+						onChange={(value) => setProjectId(value)}
 						searchable
 					/>
 					<Group justify="flex-end" mt="md">
@@ -49,39 +49,26 @@ function EditModal({ opened, close, object: project, submit, isNew }) {
 			name: "",
 			tabIds: [],
 			collaborators: [],
-			createdTime: new Date(),
-			lastUpdatedTime: new Date(),
 			spotifyPlaylistId: null,
-
 		}
 	});
 
+	// Load the form each time the modal opens: blank for a new project, otherwise the current one
 	useEffect(() => {
-		if (project) {
-			form.setValues({
-				// _id: project?._id ?? undefined,
-				// name: project?.name ?? ""
-				...project,
-			});
-		}
-	}, [project?._id]); // Only runs when the actual tab ID changes
-
-	useEffect(() => {
-		if (isNew) {
+		if (!opened) return;
+		if (isNew || !project) {
 			form.reset();
 		}
-		console.log('isNew', isNew)
-	}, [isNew])
+		else {
+			form.setValues({ ...project });
+		}
+	}, [opened]);
 
 	return (
 		<Modal opened={opened} onClose={close} title="Edit Project" centered>
-			<form onSubmit={form.onSubmit((values) => { submit(values); form.reset(); close() })}>
+			<form onSubmit={form.onSubmit((values) => { submit(values); close() })}>
 				<Stack>
 					<TextInput label="Project Name" key={form.key('name')} {...form.getInputProps('name')} />
-					{/* <TextInput label="Artist Name" key={form.key('artistName')} {...form.getInputProps('artistName')} />
-					<Select label="Tuning" key={form.key('tuning')} {...form.getInputProps('tuning')} data={['EADGBe', 'EbAbDbGbBbeb', 'DADGBe', 'DADF#AD']} />
-					<NumberInput label="Capo" key={form.key('capo')} {...form.getInputProps('capo')} />
-					<Checkbox label="Draft" checked={tab?.['draft']} key={form.key('draft')} {...form.getInputProps('draft')} /> */}
 					<Group justify="flex-end" mt="md">
 						<Button type='submit'>Save</Button>
 					</Group>
@@ -92,42 +79,27 @@ function EditModal({ opened, close, object: project, submit, isNew }) {
 }
 
 function DeleteModal({ opened, close, object: project, submit }) {
-	const form = useForm({
-		initialValues: {
-			// name: `${tab?.songName} - ${tab?.artistName}`,
-		}
-	});
-
-
 	return (
 		<Modal opened={opened} onClose={close} title="Delete Projects" centered>
 			Are you sure you would like to delete the project {`${project?.name}`}?
-			<form onSubmit={form.onSubmit((values) => submit(project))}>
-				<Group justify="flex-end" mt="md">
-					<Button type='submit' color='red'>Delete</Button>
-				</Group>
-			</form>
+			<Group justify="flex-end" mt="md">
+				<Button color='red' onClick={() => submit(project)}>Delete</Button>
+			</Group>
 		</Modal>
 	)
 }
 
 function PickTabModal({ opened, close, tabs, submit }) {
-	const form = useForm({
-		initialValues: {
-			// _id: undefined,
-			// name: ""
-		}
-	});
-
 	const [tabId, setTabId] = useState();
 
 	return (
 		<Modal opened={opened} onClose={close} title="Edit Project" centered>
-			<form onSubmit={form.onSubmit(() => {
+			<form onSubmit={(event) => {
+				event.preventDefault();
 				if (tabId) {
-					submit(tabId); form.reset(); close();
+					submit(tabId); setTabId(undefined); close();
 				}
-			})}>
+			}}>
 				<Stack>
 					<Select
 						data={tabs.map(t => ({
@@ -135,7 +107,7 @@ function PickTabModal({ opened, close, tabs, submit }) {
 							label: `${t?.songName} - ${t?.artistName}`
 						}))}
 						value={tabId}
-						onChange={(value, option) => setTabId(value)}
+						onChange={(value) => setTabId(value)}
 						searchable
 					/>
 					<Group justify="flex-end" mt="md">
@@ -147,34 +119,35 @@ function PickTabModal({ opened, close, tabs, submit }) {
 	)
 }
 
+// Drive cleanup after the database change has succeeded: a file that is already gone is fine
+async function deleteDriveItem(url, body, failureMessage) {
+	try {
+		await requestJson(url, { method: 'DELETE', body: JSON.stringify(body) })
+	}
+	catch (e) {
+		if (e.status !== 404) throw new Error(`${failureMessage} (${e.message})`)
+	}
+}
+
 export default function Projects({ }) {
 	let {
-		userTabs, setUserTabs,
+		userTabs,
 		userProjects, setUserProjects,
 	} = useContext(TabsContext)
 
-	const [projects, setProjects] = useState([]);
 	const [activeProject, setActiveProject] = useState();
 	const [activeTab, setActiveTab] = useState();
 	const [isNew, setIsNew] = useState(false);
 	const [pickTabMode, setPickTabMode] = useState();
 	const [syncStatus, setSyncStatus] = useState({ current: 0, total: 0, label: '' });
-	const [footerText, setFooterText] = useState();
+	// Progress and errors for project operations, shown in the footer
+	const op = useOperation();
 
 	const [openModalOpened, openModalHandlers] = useDisclosure();
 	const [editModalOpened, editModalHandlers] = useDisclosure();
 	const [deleteModalOpened, deleteModalHandlers] = useDisclosure();
 	const [pickTabModalOpened, pickTabModalHandlers] = useDisclosure();
 	const [sidebarOpened, sidebarHandlers] = useDisclosure(true);
-
-	useEffect(() => {
-		// const sortedTabs = sortBy(userTabs, sortStatus?.columnAccessor)
-		// const filteredTabs = filter(sortedTabs, filterStatus?.filterFunction)
-		setProjects(userProjects);
-	}, [
-		// sortStatus, filterStatus, 
-		userProjects
-	]);
 
 	function newMenu() {
 		setIsNew(true)
@@ -198,193 +171,149 @@ export default function Projects({ }) {
 		deleteModalHandlers.open()
 	}
 
+	// Saves a project record (no Drive changes) and updates local state. Throws on failure.
+	async function persistProject(project) {
+		await requestJson(`api/project?id=${project['_id']}`, {
+			method: 'PUT',
+			body: JSON.stringify({ record: project })
+		})
+		setUserProjects(prev => prev.map(p => p['_id'] === project['_id'] ? project : p))
+		setActiveProject(project)
+	}
+
 	async function updateSpotifyPlaylistMenu() {
-		const userTabsMap = new Map(userTabs.map(ut => [ut['_id'], ut]));
-		const projectTabs = activeProject?.tabIds.map(t => userTabsMap.get(t['tabId']));
+		const project = activeProject
+		const userTabsMap = new Map(userTabs.map(t => [t['_id'], t]))
 
-		let spotifyPlaylistId;
-
-		if (activeProject["spotifyPlaylistId"] === null) {
-			// Create new playlist for the project
-			let projectPlaylist = await fetch(`api/spotify/playlist`, {
-				method: 'POST',
-				body: JSON.stringify({ name: activeProject['name'] })
-			}).then(r => r.json())
-
-			if (!projectPlaylist?.id) {
-				console.error('Could not create Spotify playlist:', projectPlaylist?.error)
-				return
-			}
-			console.log('project playlist created:', projectPlaylist)
-			spotifyPlaylistId = projectPlaylist.id;
-
-			let saveObj = {
-				...activeProject,
-				spotifyPlaylistId
-			}
-
-			saveProject(saveObj)
-		}
-		else {
-			spotifyPlaylistId = activeProject["spotifyPlaylistId"]
-		}
-
-		syncToSpotify(projectTabs, spotifyPlaylistId, setSyncStatus)
+		await updateSpotifyPlaylist({
+			name: project['name'],
+			tabs: project['tabIds'].map(t => userTabsMap.get(t['tabId'])),
+			playlistId: project['spotifyPlaylistId'],
+			// Remember the new playlist on the project
+			onPlaylistCreated: (spotifyPlaylistId) => persistProject({ ...project, spotifyPlaylistId }),
+			setStatus: setSyncStatus,
+		})
 	}
 
 	async function saveProject(saveObj) {
-		saveObj = {
-			...saveObj,
-			lastUpdatedTime: new Date(),
-		}
+		// Decide from the data itself, not the isNew UI flag, so a stale flag can't create a duplicate
+		const isNewProject = !saveObj['_id']
 
-		console.log('saving project:', saveObj)
+		if (isNewProject) {
+			await op.run({ label: 'Creating project...', failure: 'Create project failed' }, async () => {
+				const { _id, ...fields } = saveObj
 
-		if (isNew) {
-			// Create folder in projects folder for new project
-			let projectFolder = await fetch(`api/folder`, {
-				method: 'POST',
-				body: JSON.stringify({ name: saveObj['name'] })
-			}).then(r => r.json())
+				// Create the project's Drive folder first, since the record stores its id
+				const folder = await requestJson(`api/folder`, {
+					method: 'POST',
+					body: JSON.stringify({ name: fields['name'] })
+				})
+				const folderId = folder?.data?.id
+				if (!folderId) throw new Error('Google Drive did not return a folder id.')
 
-			console.log('project folder created:', projectFolder)
-			// Add google drive folder id to save object
-			saveObj = {
-				...saveObj,
-				folder: projectFolder?.['data']?.['id'],
-			}
+				let savedProject
+				try {
+					savedProject = await requestJson(`api/project`, {
+						method: 'POST',
+						body: JSON.stringify({ record: { ...fields, folder: folderId } })
+					})
+				}
+				catch (e) {
+					// Don't leave an empty Drive folder behind
+					await requestJson(`api/folder`, { method: 'DELETE', body: JSON.stringify({ id: folderId }) }).catch(() => {})
+					throw e
+				}
 
-			// Save project to database with new folder id
-			let savedProject = await fetch(`api/project`, {
-				method: 'POST',
-				body: JSON.stringify({ record: saveObj })
-			}).then(r => r.json())
-
-			console.log('new project saved:', savedProject)
-
-			saveObj = {
-				...saveObj,
-				'_id': savedProject['insertedId'],
-			}
-
-			setUserProjects(
-				[saveObj, ...userProjects]
-			)
-
-			setActiveProject(saveObj)
+				const newProject = { ...fields, folder: folderId, '_id': savedProject['insertedId'] }
+				setUserProjects(prev => [newProject, ...prev])
+				setActiveProject(newProject)
+				setActiveTab()
+				setIsNew(false)
+			})
 		}
 		else {
-			// Create folder in projects folder for new project
-			let projectFolder = await fetch(`api/folder`, {
-				method: 'PUT',
-				body: JSON.stringify({
-					id: saveObj['folder'],
-					name: saveObj['name'],
-				})
-			}).then(r => r.json())
+			await op.run({ label: 'Saving project...', failure: 'Save failed' }, async () => {
+				const previous = userProjects.find(p => p['_id'] === saveObj['_id'])
+				const project = { ...previous, ...saveObj }
 
-			console.log('project folder updated:', projectFolder)
-			
-			// Add google drive folder id to save object
-			let savedTab = await fetch(`api/project?id=${saveObj['_id']}`, {
-				method: 'PUT',
-				body: JSON.stringify({ record: saveObj })
-			}).then(r => r.json())
+				// Only rename the Drive folder when the name actually changed
+				if (project['folder'] && previous?.['name'] !== project['name']) {
+					await requestJson(`api/folder`, {
+						method: 'PUT',
+						body: JSON.stringify({ id: project['folder'], name: project['name'] })
+					})
+				}
 
-			console.log('existing project saved:', savedTab)
-
-			setUserProjects(
-				userProjects.map(p => p['_id'] === saveObj['_id'] ? saveObj : p)
-			)
-
-			setActiveProject(saveObj)
+				await persistProject(project)
+			})
 		}
-
-		setIsNew(false)
 	}
 
 	async function deleteProject(deleteObj) {
-		// Delete project folder
-		let projectFolder = await fetch(`api/folder`, {
-			method: 'DELETE',
-			body: JSON.stringify({
-				id: deleteObj['folder'],
-			})
-		}).then(r => r.json())
-
-
-		let deletedRecord = await fetch(`api/project?id=${deleteObj['_id']}`, {
-			method: 'DELETE',
-			body: JSON.stringify({ tab: deleteObj })
-		}).then(r => r.json())
-
-		console.log('record deleted:', deletedRecord)
-
-		setUserProjects(
-			userProjects.filter(t => t['_id'] !== deleteObj['_id'])
-		)
-		setActiveProject();
-
 		deleteModalHandlers.close();
+
+		await op.run({ label: 'Deleting project...', failure: 'Delete failed' }, async () => {
+			await requestJson(`api/project?id=${deleteObj['_id']}`, { method: 'DELETE' })
+
+			// The record is gone now, so update the page even if the folder cleanup below fails
+			setUserProjects(prev => prev.filter(p => p['_id'] !== deleteObj['_id']))
+			setActiveProject();
+			setActiveTab();
+
+			if (deleteObj['folder']) {
+				await deleteDriveItem(`api/folder`, { id: deleteObj['folder'] },
+					'the project was deleted, but its Drive folder could not be removed')
+			}
+		})
 	}
 
 	async function addTabToProject(project, tabId) {
-		let saveObj = project
+		await op.run({ label: 'Adding tab...', failure: 'Add tab failed' }, async () => {
+			const tab = userTabs.find(t => t['_id'] === tabId)
+			if (!tab) throw new Error('that tab no longer exists.')
+			if (!project['folder']) throw new Error('this project has no Drive folder.')
 
-		// Create shortcut in project folder
-		const tab = userTabs.find(t => t['_id'] === tabId)
-		const shortcut = await fetch(`api/shortcut`, {
-			method: 'PUT',
-			body: JSON.stringify({ tab: tab, folder: project['folder'] })
-		}).then(r => r.json())
+			// Create the shortcut in the project folder
+			const shortcut = await requestJson(`api/shortcut`, {
+				method: 'PUT',
+				body: JSON.stringify({ tab: tab, folder: project['folder'] })
+			})
+			const shortcutId = shortcut?.data?.id
+			if (!shortcutId) throw new Error('Google Drive did not return a shortcut id.')
 
-		console.log('shortcut', shortcut)
-
-		saveObj = {
-			...saveObj,
-			tabIds: [...saveObj['tabIds'], { tabId: tabId, shortcutId: shortcut.data.id }],
-			lastUpdatedTime: new Date(),
-		}
-		// Save project to database
-		let savedProject = await fetch(`api/project?id=${saveObj._id}`, {
-			method: 'PUT',
-			body: JSON.stringify({ record: saveObj })
-		}).then(r => r.json())
-
-		setUserProjects(
-			userProjects.map(p => p['_id'] === saveObj['_id'] ? saveObj : p)
-		)
-
-		setActiveProject(saveObj)
+			try {
+				await persistProject({
+					...project,
+					tabIds: [...project['tabIds'], { tabId, shortcutId }],
+				})
+			}
+			catch (e) {
+				// Don't leave a shortcut for a tab the project doesn't list
+				await requestJson(`api/shortcut`, { method: 'DELETE', body: JSON.stringify({ record: { id: shortcutId } }) }).catch(() => {})
+				throw e
+			}
+		})
 	}
 
 	async function removeTabFromProject(project, tabId) {
-		let saveObj = project
+		await op.run({ label: 'Removing tab...', failure: 'Remove tab failed' }, async () => {
+			const entry = project['tabIds'].find(t => t['tabId'] === tabId)
 
-		// Delete shortcut in project folder
-		const tab = userTabs.find(t => t['_id'] === tabId)
-		fetch(`api/shortcut`, {
-			method: 'DELETE',
-			body: JSON.stringify({ record: { id: saveObj['tabIds'].find(t => t['tabId'] === tabId)['shortcutId'] } })
-		}).then(r => r.json())
+			// Update the project first so the list is right even if the shortcut cleanup fails
+			await persistProject({
+				...project,
+				tabIds: project['tabIds'].filter(t => t['tabId'] !== tabId),
+			})
+			if (activeTab?.['_id'] === tabId) setActiveTab()
 
-		saveObj = {
-			...saveObj,
-			tabIds: saveObj['tabIds'].filter(t => t['tabId'] !== tabId),
-			lastUpdatedTime: new Date(),
-		}
-		// Save project to database
-		let savedProject = await fetch(`api/project?id=${saveObj._id}`, {
-			method: 'PUT',
-			body: JSON.stringify({ record: saveObj })
-		}).then(r => r.json())
-
-		setUserProjects(
-			userProjects.map(p => p['_id'] === saveObj['_id'] ? saveObj : p)
-		)
-
-		setActiveProject(saveObj)
+			if (entry?.['shortcutId']) {
+				await deleteDriveItem(`api/shortcut`, { record: { id: entry['shortcutId'] } },
+					'the tab was removed, but its Drive shortcut could not be deleted')
+			}
+		})
 	}
+
+	const projectTabIds = activeProject?.['tabIds']?.map(t => t['tabId']) ?? []
 
 	return (
 		<AppShell
@@ -481,8 +410,8 @@ export default function Projects({ }) {
 									{`${(activeProject?.spotifyPlaylistId ? 'Update' : 'Create')} Spotify playlist`}
 								</Menu.Item>
 								<Menu.Item
-									onClick={() => ('folder' in activeProject) && window.open(`https://drive.google.com/drive/u/0/folders/${activeProject['folder']}`)}
-									disabled={activeProject === undefined}
+									onClick={() => activeProject?.['folder'] && window.open(`https://drive.google.com/drive/u/0/folders/${activeProject['folder']}`)}
+									disabled={!activeProject?.['folder']}
 								>
 									Open Drive folder
 								</Menu.Item>
@@ -493,9 +422,24 @@ export default function Projects({ }) {
 				</AppShell.Section>
 
 				<AppShell.Section h="100%" style={{ overflowY: 'scroll' }}>
-					{activeProject && ('tabIds' in activeProject) && activeProject['tabIds'].map(t => {
-						const { tabId } = t;
+					{activeProject?.['tabIds']?.map(({ tabId }) => {
 						const tab = userTabs.find(t => t._id === tabId)
+
+						// The tab was deleted from the library but is still listed in this project
+						if (!tab) {
+							return (
+								<NavLink
+									key={tabId}
+									label={
+										<Stack gap={0}>
+											<Text fz="14" c="dimmed">Deleted tab</Text>
+											<Text fz="12" c="dimmed">Click to remove from project</Text>
+										</Stack>
+									}
+									onClick={() => removeTabFromProject(activeProject, tabId)}
+								/>
+							)
+						}
 
 						return (
 							<NavLink
@@ -510,8 +454,7 @@ export default function Projects({ }) {
 								active={activeTab && tab['_id'] === activeTab['_id']}
 							/>
 						)
-					}
-					)}
+					})}
 				</AppShell.Section>
 			</AppShell.Navbar>
 
@@ -523,10 +466,6 @@ export default function Projects({ }) {
 								{activeProject && `${activeProject?.['name'].replaceAll(/[ ',./]/g, '').toLowerCase()}.proj`}
 							</Text>
 						</Group>
-						{/* <Group ml="auto">
-							{activeProject && activeProject['capo'] > 0 && (<Text>capo {activeProject['capo']} </Text>)}
-							{activeProject && activeProject['tuning'] && (<Text>{activeProject['tuning']} </Text>)}
-						</Group> */}
 					</Group>
 				</AppShell.Section>
 
@@ -535,10 +474,6 @@ export default function Projects({ }) {
 						key={activeTab?.['_id']}
 						initialText={activeTab?.tabText ?? ""}
 						disabled={true}
-					// onTextChange={(val) => {
-					// editorTextRef.current = val;
-					// if (!modified) setModified(true);
-					// }}
 					/>
 				</AppShell.Section>
 
@@ -546,14 +481,14 @@ export default function Projects({ }) {
 					opened={openModalOpened}
 					close={openModalHandlers.close}
 					projects={userProjects}
-					// object={activeProject}
-					submit={(_id) => setActiveProject(userProjects.find(p => p['_id'] === _id))}
-				// submit={(val) => console.log(val)}
-				// isNew={isNew}
+					submit={(_id) => {
+						setActiveProject(userProjects.find(p => p['_id'] === _id))
+						setActiveTab()
+					}}
 				/>
 				<EditModal
 					opened={editModalOpened}
-					close={editModalHandlers.close}
+					close={() => { editModalHandlers.close(); setIsNew(false); }}
 					object={activeProject}
 					submit={saveProject}
 					isNew={isNew}
@@ -568,33 +503,23 @@ export default function Projects({ }) {
 					opened={pickTabModalOpened}
 					close={pickTabModalHandlers.close}
 					tabs={pickTabMode === 'add' ?
-						userTabs.filter(t => !activeProject?.['tabIds'].map(t => t['tabId']).includes(t['_id'])) :
+						userTabs.filter(t => !projectTabIds.includes(t['_id'])) :
 						pickTabMode === 'remove' ?
-							userTabs.filter(t => activeProject?.['tabIds'].map(t => t['tabId']).includes(t['_id'])) :
+							userTabs.filter(t => projectTabIds.includes(t['_id'])) :
 							[]
 					}
-					// object={activeProject}
 					submit={(_id) => pickTabMode === 'add' ?
 						addTabToProject(activeProject, _id) :
 						pickTabMode === 'remove' ?
 							removeTabFromProject(activeProject, _id) :
-							[]
+							undefined
 					}
-				// deleteProject={deleteProject}
-
 				/>
 			</AppShell.Main>
 
 			<AppShell.Footer>
-				<Group h="100%" justify='flex-end' align='center' wrap="nowrap" >
-					{footerText && <Text>{footerText}</Text>}
-					{syncStatus.total > 0 && (<Group w="fit-content" wrap="nowrap">
-						<Text>{syncStatus.label}</Text>
-						<Progress w={300} justify="center" flex={1} value={(syncStatus.current / syncStatus.total) * 100} animated mr="sm" />
-					</Group>)}
-				</Group>
+				<StatusFooter label={op.label} error={op.error} syncStatus={syncStatus} />
 			</AppShell.Footer>
 		</AppShell>
 	)
 }
-

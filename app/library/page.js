@@ -11,7 +11,10 @@ import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { IconCheck, IconTriangle, IconTriangleInverted } from '@tabler/icons-react';
 import Editor from '@/components/Editor';
 
-import { syncToSpotify } from '@/lib/spotify';
+import { updateSpotifyPlaylist } from '@/lib/spotify';
+import { requestJson } from '@/lib/request';
+import { useOperation } from '@/lib/useOperation';
+import StatusFooter from '@/components/StatusFooter';
 
 import { formatRawTabs, getTabStaff, getChordList  } from '@/lib/tabhelper';
 
@@ -78,15 +81,6 @@ function EditModal({ opened, close, tab, saveTab, isNewTab }) {
 	)
 }
 
-// fetch + JSON parse that throws on a non-2xx response, using the API's { error } message when present
-async function requestJson(url, options) {
-	const res = await fetch(url, options)
-	const data = await res.json().catch(() => null)
-	if (!res.ok) {
-		throw new Error(data?.error ?? `${options?.method ?? 'GET'} ${url} failed (${res.status})`)
-	}
-	return data
-}
 
 function DeleteModal({ opened, close, tab, deleteTab }) {
 	const form = useForm({
@@ -132,9 +126,8 @@ export default function Home({
 	const [isNewTab, setIsNewTab] = useState(false);
 	// const [editorText, setEditorText] = useState("")
     const [syncStatus, setSyncStatus] = useState({ current: 0, total: 0, label: '' });
-	const [footerText, setFooterText] = useState();
-	const [saveError, setSaveError] = useState(null);
-	const [loading, setLoading] = useState(false);
+	// Save/delete progress and errors, shown in the footer
+	const op = useOperation();
 	
 	const editorTextRef = useRef("");
 
@@ -179,8 +172,6 @@ export default function Home({
 	async function saveTab(saveObj) {
 		// Decide from the data itself, not the isNewTab UI flag, so a stale flag can't blank an existing doc
 		const isNew = !saveObj._id;
-		setLoading(true);
-		setSaveError(null);
 
 		saveObj = {
 			// Keep fields the edit form doesn't cover (e.g. columns) when editing an existing tab
@@ -190,10 +181,10 @@ export default function Home({
 			lastUpdatedTime: new Date(),
 		}
 
-		try {
+		// On failure the editor and unsaved indicator are left as they are, so nothing is lost
+		await op.run({ label: 'Exporting Tab...', failure: 'Save failed' }, async (setLabel) => {
 			// Export to Google Docs first. If it fails, stop: saving without a doc id
 			// would make the next save create a duplicate Google Doc.
-			setFooterText('Exporting Tab...')
 			const exportedDocument = await requestJson(`api/document`, {
 				method: 'PUT',
 				body: JSON.stringify({ tab: saveObj })
@@ -206,7 +197,7 @@ export default function Home({
 				...saveObj,
 				googleDocsId: exportedDocument.id,
 			}
-			setFooterText('Saving Tab...')
+			setLabel('Saving Tab...')
 
 			if (isNew) {
 				const savedTab = await requestJson(`api/tab`, {
@@ -243,43 +234,34 @@ export default function Home({
 			setIsNewTab(false)
 			markSaved(saveObj['_id'])
 			setSavedDocId(saveObj.googleDocsId)
-			setFooterText('')
-		}
-		catch (e) {
-			// Leave the editor and the unsaved indicator as they are so nothing is lost
-			console.error('Save failed:', e)
-			setFooterText('')
-			setSaveError(`Save failed: ${e.message}`)
-		}
-		finally {
-			setLoading(false);
-		}
+		})
 	}
 
 	async function deleteTab(deleteObj) {
-		let deletedRecord = await fetch(`api/tab?id=${deleteObj['_id']}`, {
-			method: 'DELETE',
-			body: JSON.stringify({ tab: deleteObj })
-		}).then(r => r.json())
-
-		console.log('record deleted:', deletedRecord)
-
-		// Delete from Google Docs
-		let deletedDoc = await fetch(`api/document`, {
-			method: 'DELETE',
-			body: JSON.stringify({ record: deleteObj })
-		}).then(r => r.json());
-		
-		console.log('doc deleted:', deletedDoc)
-		
 		deleteModalHandlers.close();
 
-		setUserTabs(
-			userTabs.filter(t => t['_id'] !== deleteObj['_id'])
-		)
-		markSaved(deleteObj['_id']) // nothing left to save
-		
-		setActiveTab();
+		await op.run({ label: 'Deleting Tab...', failure: 'Delete failed' }, async () => {
+			await requestJson(`api/tab?id=${deleteObj['_id']}`, { method: 'DELETE' })
+
+			// The tab record is gone now, so update the list even if the doc cleanup below fails
+			setUserTabs(
+				userTabs.filter(t => t['_id'] !== deleteObj['_id'])
+			)
+			markSaved(deleteObj['_id']) // nothing left to save
+			setActiveTab();
+
+			try {
+				await requestJson(`api/document`, {
+					method: 'DELETE',
+					body: JSON.stringify({ record: deleteObj })
+				})
+			}
+			catch (e) {
+				if (e.status !== 404) { // already gone from Drive is fine
+					throw new Error(`the tab was deleted, but its Google Doc could not be removed (${e.message})`)
+				}
+			}
+		})
 	}
 
 	function markUnsaved(id) {
@@ -310,7 +292,7 @@ export default function Home({
 	// ⌘S / Ctrl+S saves the current tab. The ref always holds the latest state.
 	useEffect(() => {
 		saveShortcutRef.current = () => {
-			if (activeTab && !loading && !editModalOpened) saveTab(activeTab);
+			if (activeTab && !op.busy && !editModalOpened) saveTab(activeTab);
 		};
 	});
 	useEffect(() => {
@@ -352,39 +334,26 @@ export default function Home({
 	}
 
 	async function updateSpotifyPlaylistMenu() {
-		const profile = await fetch(`/api/profile`).then(r => r.json())
+		let profile;
+		try {
+			profile = await requestJson(`/api/profile`)
+		}
+		catch (e) {
+			setSyncStatus({ label: `Spotify sync failed: couldn't load your profile (${e.message})`, current: 0, total: 1 })
+			return
+		}
 
-		let spotifyPlaylistId;
-
-		if (profile["spotifyPlaylistId"] === null) {
-			// Create new playlist for the project
-			let libraryPlaylist = await fetch(`api/spotify/playlist`, {
-				method: 'POST',
-				body: JSON.stringify({ name: "Library" })
-			}).then(r => r.json())
-
-			if (!libraryPlaylist?.id) {
-				console.error('Could not create Spotify playlist:', libraryPlaylist?.error)
-				return
-			}
-			console.log('library playlist created:', libraryPlaylist)
-			spotifyPlaylistId = libraryPlaylist.id;
-
-			let saveObj = {
-				...profile,
-				spotifyPlaylistId
-			}
-
-			let savedRecord = await fetch(`api/profile`, {
+		await updateSpotifyPlaylist({
+			name: 'Library',
+			tabs: userTabs,
+			playlistId: profile?.spotifyPlaylistId,
+			// Remember the new library playlist on the profile
+			onPlaylistCreated: (spotifyPlaylistId) => requestJson(`/api/profile`, {
 				method: 'PUT',
-				body: JSON.stringify({ profile: saveObj })
-			}).then(r => r.json())
-		}
-		else {
-			spotifyPlaylistId = profile["spotifyPlaylistId"]
-		}
-
-		syncToSpotify(userTabs, spotifyPlaylistId, setSyncStatus)
+				body: JSON.stringify({ profile: { spotifyPlaylistId } })
+			}),
+			setStatus: setSyncStatus,
+		})
 	}
 
 	return (
@@ -824,12 +793,12 @@ export default function Home({
 
 				<AppShell.Section h="95%" grow pos="relative" style={{ overflow: 'none' }}>
 					{/* Overlay instead of unmounting, so the editor keeps its text if a save fails */}
-					<LoadingOverlay visible={loading} />
+					<LoadingOverlay visible={op.busy} />
 					<Editor
 						key={activeTab?.['_id']}
 						initialText={activeTab?.tabText ?? ""}
 						fontSize={activeTab?.['fontSize']}
-						disabled={loading}
+						disabled={op.busy}
 						onTextChange={(val) => {
 							editorTextRef.current = val;
 							markUnsaved(activeTab?._id);
@@ -853,19 +822,13 @@ export default function Home({
 			</AppShell.Main>
 
 			<AppShell.Footer>
-				<Group h="100%" px="xs" gap="xs" justify='flex-end' align='center' wrap="nowrap" >
-					{footerText && <Text size="sm" truncate="end">{footerText}</Text>}
-					{saveError && <Text size="sm" c="red" truncate="end" title={saveError}>{saveError}</Text>}
-					{!saveError && !loading && !modified && savedDocId && activeTab?.googleDocsId === savedDocId && (
+				<StatusFooter label={op.label} error={op.error} syncStatus={syncStatus}>
+					{!modified && savedDocId && activeTab?.googleDocsId === savedDocId && (
 						<Text size="sm" truncate="end">
 							Saved ✓ · <Anchor href={`https://docs.google.com/document/d/${savedDocId}/edit`} target="_blank" rel="noopener noreferrer">Open in Docs</Anchor>
 						</Text>
 					)}
-					{syncStatus.total > 0 && (<Group w="fit-content" wrap="nowrap">
-						<Text size="sm" truncate="end">{syncStatus.label}</Text>
-						<Progress w={{ base: 100, sm: 300 }} value={(syncStatus.current / syncStatus.total) * 100} animated />
-					</Group>)}
-				</Group>
+				</StatusFooter>
 			</AppShell.Footer>
 		</AppShell>
 
