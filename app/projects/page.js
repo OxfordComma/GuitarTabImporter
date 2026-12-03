@@ -3,7 +3,7 @@ import { TabsContext } from 'components/Context.js'
 import { useState, useEffect, useContext } from 'react'
 import Header from '@/components/Header';
 import { AppShell, Button, Group, Menu, NavLink, Stack, Text, Modal, TextInput, Select, Burger } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { useForm } from '@mantine/form';
 import Editor from '@/components/Editor';
 import StatusFooter from '@/components/StatusFooter';
@@ -148,6 +148,7 @@ export default function Projects({ }) {
 	const [deleteModalOpened, deleteModalHandlers] = useDisclosure();
 	const [pickTabModalOpened, pickTabModalHandlers] = useDisclosure();
 	const [sidebarOpened, sidebarHandlers] = useDisclosure(true);
+	const isPhone = useMediaQuery('(max-width: 36em)');
 
 	function newMenu() {
 		setIsNew(true)
@@ -229,6 +230,7 @@ export default function Projects({ }) {
 				setActiveProject(newProject)
 				setActiveTab()
 				setIsNew(false)
+				sidebarHandlers.open()
 			})
 		}
 		else {
@@ -331,7 +333,7 @@ export default function Projects({ }) {
 		>
 			<AppShell.Header>
 				<Group h="100%" >
-					<Burger ml={10} opened={sidebarOpened} onClick={() => sidebarHandlers.toggle() } />
+					<Burger ml={5} opened={sidebarOpened} onClick={() => sidebarHandlers.toggle() } />
 					<Header />
 				</Group>
 			</AppShell.Header>
@@ -450,7 +452,11 @@ export default function Projects({ }) {
 										<Text fz="12">{tab['artistName']}</Text>
 									</Stack>
 								}
-								onClick={() => { setActiveTab(tab); }}
+								onClick={() => {
+									setActiveTab(tab);
+									// On phones the list covers the editor, so get out of the way
+									if (isPhone) sidebarHandlers.close();
+								}}
 								active={activeTab && tab['_id'] === activeTab['_id']}
 							/>
 						)
@@ -460,12 +466,24 @@ export default function Projects({ }) {
 
 			<AppShell.Main h="100%" >
 				<AppShell.Section>
-					<Group gap={0} pl={15} pr={15} style={{ borderBottom: '1px solid var(--app-shell-border-color)' }} h="auto">
-						<Group flex={1} justify='center'>
-							<Text fw="bold">
+					<Group gap="xs" px={15} py={4} wrap="nowrap" style={{ borderBottom: '1px solid var(--app-shell-border-color)' }} h="auto">
+						<Stack flex={1} gap={0} align="center" miw={0}>
+							<Text fw="bold" truncate="end" maw="100%">
 								{activeProject && `${activeProject?.['name'].replaceAll(/[ ',./]/g, '').toLowerCase()}.proj`}
 							</Text>
-						</Group>
+							{/* With the sidebar closed on phones, this is the only place the song shows */}
+							{activeTab && (
+								<Text size="sm" c="dimmed" truncate="end" maw="100%">
+									{activeTab['songName']} – {activeTab['artistName']}
+								</Text>
+							)}
+						</Stack>
+						{activeTab && (activeTab['capo'] > 0 || activeTab['tuning']) && (
+							<Stack gap={0} align="flex-end">
+								{activeTab['capo'] > 0 && <Text size="sm">capo {activeTab['capo']}</Text>}
+								{activeTab['tuning'] && <Text size="sm">{activeTab['tuning']}</Text>}
+							</Stack>
+						)}
 					</Group>
 				</AppShell.Section>
 
@@ -473,6 +491,7 @@ export default function Projects({ }) {
 					<Editor
 						key={activeTab?.['_id']}
 						initialText={activeTab?.tabText ?? ""}
+						fontSize={activeTab?.['fontSize']}
 						disabled={true}
 					/>
 				</AppShell.Section>
@@ -484,6 +503,8 @@ export default function Projects({ }) {
 					submit={(_id) => {
 						setActiveProject(userProjects.find(p => p['_id'] === _id))
 						setActiveTab()
+						// Show the project's tab list (it may have been closed on a phone)
+						sidebarHandlers.open()
 					}}
 				/>
 				<EditModal
