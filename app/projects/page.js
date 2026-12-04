@@ -1,6 +1,6 @@
 'use client'
 import { TabsContext } from 'components/Context.js'
-import { useState, useEffect, useContext } from 'react'
+import { useState, useEffect, useContext, useRef } from 'react'
 import Header from '@/components/Header';
 import { AppShell, Button, Group, Menu, NavLink, Stack, Text, Modal, TextInput, Select, Burger } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
@@ -30,6 +30,7 @@ function OpenModal({ opened, close, projects, submit }) {
 						}))}
 						value={projectId}
 						onChange={(value) => setProjectId(value)}
+						placeholder="Choose a project"
 						searchable
 					/>
 					<Group justify="flex-end" mt="md">
@@ -80,7 +81,7 @@ function EditModal({ opened, close, object: project, submit, isNew }) {
 
 function DeleteModal({ opened, close, object: project, submit }) {
 	return (
-		<Modal opened={opened} onClose={close} title="Delete Projects" centered>
+		<Modal opened={opened} onClose={close} title="Delete Project" centered>
 			Are you sure you would like to delete the project {`${project?.name}`}?
 			<Group justify="flex-end" mt="md">
 				<Button color='red' onClick={() => submit(project)}>Delete</Button>
@@ -89,11 +90,12 @@ function DeleteModal({ opened, close, object: project, submit }) {
 	)
 }
 
-function PickTabModal({ opened, close, tabs, submit }) {
+function PickTabModal({ opened, close, tabs, submit, mode }) {
 	const [tabId, setTabId] = useState();
+	const isRemove = mode === 'remove';
 
 	return (
-		<Modal opened={opened} onClose={close} title="Edit Project" centered>
+		<Modal opened={opened} onClose={close} title={isRemove ? 'Remove Tab from Project' : 'Add Tab to Project'} centered>
 			<form onSubmit={(event) => {
 				event.preventDefault();
 				if (tabId) {
@@ -108,15 +110,28 @@ function PickTabModal({ opened, close, tabs, submit }) {
 						}))}
 						value={tabId}
 						onChange={(value) => setTabId(value)}
+						placeholder="Choose a tab"
 						searchable
 					/>
 					<Group justify="flex-end" mt="md">
-						<Button type='submit'>Save</Button>
+						<Button type='submit' color={isRemove ? 'red' : undefined}>{isRemove ? 'Remove' : 'Add'}</Button>
 					</Group>
 				</Stack>
 			</form>
 		</Modal>
 	)
+}
+
+// The last opened project, per browser. Storage can be unavailable (e.g. private mode), so never throw.
+const LAST_PROJECT_KEY = 'tabr:lastProjectId'
+function readLastProjectId() {
+	try { return localStorage.getItem(LAST_PROJECT_KEY) } catch { return null }
+}
+function writeLastProjectId(id) {
+	try {
+		if (id) localStorage.setItem(LAST_PROJECT_KEY, id)
+		else localStorage.removeItem(LAST_PROJECT_KEY)
+	} catch { }
 }
 
 // Drive cleanup after the database change has succeeded: a file that is already gone is fine
@@ -149,6 +164,22 @@ export default function Projects({ }) {
 	const [pickTabModalOpened, pickTabModalHandlers] = useDisclosure();
 	const [sidebarOpened, sidebarHandlers] = useDisclosure(true);
 	const isPhone = useMediaQuery('(max-width: 36em)');
+
+	// Reopen the last project this browser had open, once projects and tabs have both loaded
+	// (otherwise its tabs briefly show as deleted)
+	const restoredRef = useRef(false);
+	useEffect(() => {
+		if (restoredRef.current || activeProject || !userProjects?.length || !userTabs?.length) return;
+		restoredRef.current = true;
+		const lastId = readLastProjectId();
+		const last = lastId && userProjects.find(p => p['_id'] === lastId);
+		if (last) setActiveProject(last);
+	}, [userProjects, userTabs]);
+
+	// Remember the open project for next time
+	useEffect(() => {
+		if (activeProject?.['_id']) writeLastProjectId(activeProject['_id']);
+	}, [activeProject?.['_id']]);
 
 	function newMenu() {
 		setIsNew(true)
@@ -260,6 +291,7 @@ export default function Projects({ }) {
 			// The record is gone now, so update the page even if the folder cleanup below fails
 			setUserProjects(prev => prev.filter(p => p['_id'] !== deleteObj['_id']))
 			setActiveProject();
+			writeLastProjectId(null);
 			setActiveTab();
 
 			if (deleteObj['folder']) {
@@ -523,6 +555,7 @@ export default function Projects({ }) {
 				<PickTabModal
 					opened={pickTabModalOpened}
 					close={pickTabModalHandlers.close}
+					mode={pickTabMode}
 					tabs={pickTabMode === 'add' ?
 						userTabs.filter(t => !projectTabIds.includes(t['_id'])) :
 						pickTabMode === 'remove' ?
