@@ -3,7 +3,7 @@ import { useState, useContext, useEffect, useRef } from 'react'
 import Header from '@/components/Header';
 import { TabsContext } from 'components/Context.js'
 
-import { Anchor, AppShell, Box, Button, Flex, Group, Indicator, Menu, NavLink, NumberInput, Stack, Text, Textarea, Modal, TextInput, Select, Checkbox, Progress, Burger, LoadingOverlay } from '@mantine/core';
+import { Anchor, AppShell, Box, Button, Flex, Group, Indicator, Menu, NavLink, NumberInput, Stack, Text, Textarea, Modal, TextInput, Select, Checkbox, Progress, Burger, LoadingOverlay, CloseButton } from '@mantine/core';
 import { useScrollIntoView } from '@mantine/hooks';
 import { sortBy, orderBy, filter } from 'lodash';
 import { useForm } from '@mantine/form';
@@ -69,9 +69,20 @@ function EditModal({ opened, close, tab, saveTab, isNewTab }) {
 				<Stack>
 					<TextInput label="Song Name" key={form.key('songName')} {...form.getInputProps('songName')} />
 					<TextInput label="Artist Name" key={form.key('artistName')} {...form.getInputProps('artistName')} />
-					<Select label="Tuning" key={form.key('tuning')} {...form.getInputProps('tuning')} data={['EADGBe', 'EbAbDbGbBbeb', 'DADGBe', 'DADF#AD']} />
+					<Select label="Tuning" key={form.key('tuning')} {...form.getInputProps('tuning')} data={['EADGBe', 'EbAbDbGbBbeb', 'DADGBe', 'DADF#Ad']} />
 					<NumberInput label="Capo" key={form.key('capo')} {...form.getInputProps('capo')} />
 					<Checkbox label="Draft" defaultChecked={(tab && 'draft' in tab) ? tab['draft'] : true} key={form.key('draft')} {...form.getInputProps('draft')} />
+					{isNewTab && (
+						<Textarea
+							label="Tab text"
+							description="Optional: paste the raw tab here"
+							autosize
+							minRows={4}
+							maxRows={10}
+							key={form.key('tabText')}
+							{...form.getInputProps('tabText')}
+						/>
+					)}
 					<Group justify="flex-end" mt="md">
 						<Button type='submit'>Save</Button>
 					</Group>
@@ -123,6 +134,8 @@ export default function Home({
 		direction: 'desc',
 	});
 	const [filterStatus, setFilterStatus] = useState({ });
+	const [search, setSearch] = useState('');
+	const searchInputRef = useRef(null);
 	const [isNewTab, setIsNewTab] = useState(false);
 	// const [editorText, setEditorText] = useState("")
     const [syncStatus, setSyncStatus] = useState({ current: 0, total: 0, label: '' });
@@ -151,9 +164,17 @@ export default function Home({
 		else {
 			sortedTabs = orderBy(userTabs, sortStatus?.columnAccessor, [sortStatus?.direction])
 		}
-		const filteredTabs = filter(sortedTabs, filterStatus?.filterFunction)
+		let filteredTabs = filter(sortedTabs, filterStatus?.filterFunction)
+
+		// Search song and artist names, ignoring case
+		const query = search.trim().toLowerCase()
+		if (query) {
+			filteredTabs = filteredTabs.filter(t =>
+				`${t['songName']} ${t['artistName']}`.toLowerCase().includes(query)
+			)
+		}
 		setTabs(filteredTabs)
-	}, [sortStatus, filterStatus, userTabs]);
+	}, [sortStatus, filterStatus, userTabs, search]);
 	
 
 	useEffect(() => {
@@ -177,7 +198,8 @@ export default function Home({
 			// Keep fields the edit form doesn't cover (e.g. columns) when editing an existing tab
 			...(isNew ? {} : activeTab),
 			...saveObj,
-			tabText: isNew ? "" : editorTextRef.current,
+			// A new tab starts with whatever was pasted into the New dialog
+			tabText: isNew ? (saveObj.tabText ?? "") : editorTextRef.current,
 			lastUpdatedTime: new Date(),
 		}
 
@@ -213,7 +235,7 @@ export default function Home({
 				setUserTabs(
 					[saveObj, ...userTabs]
 				)
-				editorTextRef.current = ""
+				editorTextRef.current = saveObj.tabText
 
 				setActiveTab(saveObj)
 				if (isPhone) sidebarHandlers.close(); // show the new tab's editor
@@ -300,6 +322,15 @@ export default function Home({
 			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
 				event.preventDefault(); // don't open the browser's "Save page" dialog
 				saveShortcutRef.current?.();
+			}
+			// ⌘F / Ctrl+F jumps to the tab search. Pressed again while in the search box,
+			// it falls through to the browser's own Find (e.g. to search within a tab).
+			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f'
+				&& document.activeElement !== searchInputRef.current) {
+				event.preventDefault();
+				sidebarHandlers.open();
+				searchInputRef.current?.focus();
+				searchInputRef.current?.select();
 			}
 		};
 		window.addEventListener('keydown', onKeyDown);
@@ -592,7 +623,7 @@ export default function Home({
 											// setTabs(userTabs.filter(t => t['capo'] && t['capo'] > 0))
 											setFilterStatus({ 
 												columnAccessor: 'capo',
-												filterFunction: t => t['capo'] && t['capo'] > 0,
+												filterFunction: t => Number(t['capo']) > 0,
 											})
 										}}
 										rightSection={filterStatus?.columnAccessor === 'capo' && (<IconCheck size={12}/>)}
@@ -604,7 +635,8 @@ export default function Home({
 											// setTabs(userTabs.filter(t => t['capo'] === 0 || t['capo']))
 											setFilterStatus({
 												columnAccessor: 'no capo',
-												filterFunction: t => t['capo'] === 0 || t['capo']
+												// No capo, or a capo of 0 (stored as a number or text)
+												filterFunction: t => !(Number(t['capo']) > 0)
 											})
 										}}
 										rightSection={filterStatus?.columnAccessor === 'no capo' && (<IconCheck size={12}/>)}
@@ -736,6 +768,17 @@ export default function Home({
 						</Menu.Dropdown>
 					</Menu>
 					</Group>
+					<TextInput
+						mt={6}
+						mx={5}
+						size="xs"
+						placeholder="Search songs or artists"
+						aria-label="Search tabs"
+						ref={searchInputRef}
+						value={search}
+						onChange={(event) => setSearch(event.currentTarget.value)}
+						rightSection={search && <CloseButton size="sm" aria-label="Clear search" onClick={() => setSearch('')} />}
+					/>
 				</AppShell.Section>
 
 				<AppShell.Section h="100%" ref={scrollableRef} style={{ overflowY: 'scroll' }}>
