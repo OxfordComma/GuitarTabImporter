@@ -26,29 +26,8 @@ export default function Home({
 
 	useEffect(() => {
 		async function fetchProfile() {
-			const profileResponse = await fetch(`/api/profile`).then(r => r.json())
-
-			if (!profileResponse) {
-				const newRecord = {
-					libraryFolder: null,
-					projectsFolder: null,
-					spotifyPlaylistId: null,
-				}
-				let newRecordResponse = await fetch(`api/profile`, {
-					method: 'POST',
-					body: JSON.stringify({ profile: newRecord })
-				}).then(r => r.json())
-
-				console.log('profile saved:', newRecordResponse)
-				const { insertedId: _id } = newRecordResponse;
-				setProfile({
-					_id,
-					...newRecord
-				})
-			}
-			else {
-				setProfile(profileResponse)
-			}
+			// The server creates an empty profile on first visit
+			setProfile(await fetch(`/api/profile`).then(r => r.json()))
 		}
 		fetchProfile();
 	}, []);

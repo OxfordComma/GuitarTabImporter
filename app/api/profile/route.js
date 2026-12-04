@@ -1,101 +1,33 @@
-import clientPromise from "lib/db.js"
-import { auth } from "@/lib/auth"; // path to your Better Auth server instance
+import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
-import { ObjectId } from 'mongodb'
+import { getProfile, updateProfile } from "@/lib/profile";
 
-const mongoClient = await clientPromise
-const db = await mongoClient.db(process.env.MONGO_CLIENT_DB)
-var mongoCollection = await db.collection('profiles')
+async function getSession() {
+	return auth.api.getSession({ headers: await headers() })
+}
 
-// Search and return a record
+// Return the user's profile, creating an empty one on first visit
 export async function GET(request, { params }) {
-
-	// Get user session
-	const authSession = await auth.api.getSession({
-		headers: await headers()
-	})
+	const authSession = await getSession()
 	if (!authSession) {
 		return Response.json({ error: "Not signed in." }, { status: 401 });
 	}
-	const { session, user } = authSession
 
-	var record = await mongoCollection.findOne({
-		userId: new ObjectId(session.userId),
-	})
-
-	return Response.json(record)
+	return Response.json(await getProfile(authSession.session.userId))
 }
 
-// Create a new record with no specified id
-export async function POST(request, { params }) {
-	let body = await request.json()
-
-	// Get user session
-	const authSession = await auth.api.getSession({
-		headers: await headers()
-	})
-	if (!authSession) {
-		return Response.json({ error: "Not signed in." }, { status: 401 });
-	}
-	const { session, user } = authSession
-
-	if (!('profile' in body)) {
-		return Response.json({ error: "No profile in request body." }, { status: 500 });
-	}
-
-	const addtoRecord = {
-		...body['profile']
-	}
-
-	const newRecord = {
-		...addtoRecord,
-		userId: ObjectId.createFromHexString(session.userId),
-	}
-
-	const result = await mongoCollection.insertOne(newRecord)
-	console.log(
-		`A document was inserted with ObjectId ${result.insertedId}.`
-	)
-	return Response.json(result)
-}
-
-// Update a record at a specific ID
+// Update the user's profile
 export async function PUT(request, { params }) {
-	const searchParams = request.nextUrl.searchParams
-	const body = await request.json()
-
-	const authSession = await auth.api.getSession({
-		headers: await headers()
-	})
+	const authSession = await getSession()
 	if (!authSession) {
 		return Response.json({ error: "Not signed in." }, { status: 401 });
 	}
-	const { session, user } = authSession
 
-	const { _id, ...addtoRecord } = body['profile']
-
-	const newRecord = {
-		...addtoRecord,
-		userId: ObjectId.createFromHexString(session.userId),
+	const body = await request.json()
+	if (!body?.profile) {
+		return Response.json({ error: "No profile in request body." }, { status: 400 });
 	}
 
-	// One profile per user, so look it up by the session's userId rather than a client-sent _id
-	const result = await mongoCollection.findOneAndUpdate({
-		userId: ObjectId.createFromHexString(session.userId),
-	}, {
-		'$set': newRecord
-	}, {
-		returnDocument: 'after'
-	})
-	if (!result) {
-		return Response.json({ error: "Not found." }, { status: 404 });
-	}
-	console.log(
-		`A document was updated with ObjectId ${result['_id']}.`
-	)
+	const result = await updateProfile(authSession.session.userId, body.profile)
 	return Response.json(result)
-}
-
-export async function DELETE(request, { params }) {
-	// To be added
 }

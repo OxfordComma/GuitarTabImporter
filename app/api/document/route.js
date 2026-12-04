@@ -2,6 +2,7 @@ const { google } = require('googleapis');
 import { auth } from "@/lib/auth"; 
 import { getProviderAccessToken } from "@/lib/oauth";
 import { deleteDriveFile } from "@/lib/drive";
+import { getProfile, missingFolderResponse } from "@/lib/profile";
 import { headers } from "next/headers"
 
 // Update a record at a specific ID
@@ -18,15 +19,15 @@ export async function PUT(request, { params }) {
 	}
 	const { session, user } = authSession
 
-	let profile = await fetch(`${process.env.BETTER_AUTH_URL}/api/profile`, {
-		headers: mutableHeaders
-	}).then(r => r.json())
-
 	if (!('tab' in body)) {
-		return Response.json({ error: "No tab in request body." }, { status: 500 });
+		return Response.json({ error: "No tab in request body." }, { status: 400 });
 	}
-	if (!('libraryFolder' in profile)) {
-		return Response.json({ error: "No library folder in profile." }, { status: 500 });
+
+	// New docs go in the Library folder; updating an existing doc doesn't need it
+	const profile = await getProfile(session.userId)
+	if (!body.tab.googleDocsId) {
+		const missing = missingFolderResponse(profile, 'libraryFolder')
+		if (missing) return missing
 	}
 
 	const account = await getProviderAccessToken("google");

@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth"; 
 import { getProviderAccessToken } from "@/lib/oauth";
 import { deleteDriveFile } from "@/lib/drive";
+import { getProfile, missingFolderResponse } from "@/lib/profile";
 import { headers } from "next/headers"
 import { ObjectId } from 'mongodb'
 
@@ -79,18 +80,12 @@ export async function PUT(request, { params }) {
 	}
 	const { session, user } = authSession
 
-	let profile = await fetch(`${process.env.BETTER_AUTH_URL}/api/profile`, {
-		headers: await headers() // Have to pass headers to nested API calls
-	}).then(r => r.json())
-
+	// Renaming doesn't move the folder, so the profile's Projects folder isn't needed here
 	if (!('id' in body)) {
-		return Response.json({ error: "No id in request body." }, { status: 500 });
+		return Response.json({ error: "No id in request body." }, { status: 400 });
 	}
 	if (!('name' in body)) {
-		return Response.json({ error: "No name in request body." }, { status: 500 });
-	}
-	if (!('projectsFolder' in profile)) {
-		return Response.json({ error: "No library folder in profile." }, { status: 500 });
+		return Response.json({ error: "No name in request body." }, { status: 400 });
 	}
 
 	const account = await getProviderAccessToken("google");
@@ -129,18 +124,14 @@ export async function POST(request, { params }) {
 	}
 	const { session, user } = authSession
 
-	let profile = await fetch(`${process.env.BETTER_AUTH_URL}/api/profile`, {
-		headers: await headers() // Have to pass headers to nested API calls
-	}).then(r => r.json())
-
-	// console.log('create folder body', body)
-
 	if (!('name' in body)) {
-		return Response.json({ error: "No name in request body." }, { status: 500 });
+		return Response.json({ error: "No name in request body." }, { status: 400 });
 	}
-	if (!('projectsFolder' in profile)) {
-		return Response.json({ error: "No library folder in profile." }, { status: 500 });
-	}
+
+	// New project folders go in the profile's Projects folder
+	const profile = await getProfile(session.userId)
+	const missing = missingFolderResponse(profile, 'projectsFolder')
+	if (missing) return missing
 
 	const account = await getProviderAccessToken("google");
   
