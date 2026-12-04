@@ -7,6 +7,9 @@ import { useForm } from '@mantine/form';
 
 import { authClient } from "@/lib/auth-client"
 import PickerButton from "@/components/PickerButton"
+import StatusFooter from '@/components/StatusFooter';
+import { requestJson } from '@/lib/request';
+import { useOperation } from '@/lib/useOperation';
 
 // import SpotifySync from '@/components/SpotifySync';
 import { TabsContext } from 'components/Context.js'
@@ -18,6 +21,8 @@ export default function Home({
 	const [profile, setProfile] = useState();
 	const [showPicker, setShowPicker] = useState();
     const [syncStatus, setSyncStatus] = useState({ current: 0, total: 0, label: '' });
+	// Progress and errors for saves, shown in the footer
+	const op = useOperation();
 
 	let {
 		userTabs,
@@ -27,7 +32,9 @@ export default function Home({
 	useEffect(() => {
 		async function fetchProfile() {
 			// The server creates an empty profile on first visit
-			setProfile(await fetch(`/api/profile`).then(r => r.json()))
+			await op.run({ label: 'Loading profile...', failure: 'Could not load profile' }, async () => {
+				setProfile(await requestJson(`/api/profile`))
+			})
 		}
 		fetchProfile();
 	}, []);
@@ -47,35 +54,24 @@ export default function Home({
 		console.log('show picker:', showPicker)
 	}, [showPicker])
 
+	// Saves the profile and shows the saved version; failures show in the footer
 	async function saveProfile(saveObj) {
-		saveObj = {
-			...saveObj,
-		}
-
-		let savedRecord = await fetch(`api/profile`, {
-			method: 'PUT',
-			body: JSON.stringify({ profile: saveObj })
-		}).then(r => r.json())
-
-		console.log('profile saved:', savedRecord)
-
+		await op.run({ label: 'Saving profile...', failure: 'Save failed' }, async () => {
+			const savedRecord = await requestJson(`/api/profile`, {
+				method: 'PUT',
+				body: JSON.stringify({ profile: saveObj })
+			})
+			setProfile(savedRecord)
+		})
 	}
 
-	async function updatePickedFolder(newFolder) {
-		const {
-			id: newFolderId
-		} = newFolder.docs[0]
-		let updateFolder = `${showPicker}Folder`;
+	// folderKey is captured when the picker opens, since showPicker is cleared right after picking
+	async function updatePickedFolder(newFolder, folderKey) {
+		const newFolderId = newFolder?.docs?.[0]?.id
+		if (!newFolderId) return
 
-		const saveObj = {
-			...profile,
-			[updateFolder]: newFolderId,
-		}
-		
-		setProfile( saveObj )
-
-		saveProfile( saveObj )
-
+		// Only update the page once the save succeeds, so it never shows an unsaved folder
+		await saveProfile({ ...profile, [folderKey]: newFolderId })
 	}
 
 	const form = useForm({
@@ -91,6 +87,7 @@ export default function Home({
 		<AppShell
 			h="100dvh"
 			header={{ height: 50 }}
+			footer={{ height: 25 }}
 		>
 			<AppShell.Header>
 				<Header />
@@ -138,10 +135,13 @@ export default function Home({
 					</Stack>
 				</Group>
 			</AppShell.Main>
+			<AppShell.Footer>
+				<StatusFooter label={op.label} error={op.error} syncStatus={syncStatus} />
+			</AppShell.Footer>
 			{showPicker && <PickerButton
 				key="picker"
 				title={`Choose ${showPicker} folder`}
-				onPicked={(e) => { console.log("Picked:", e.detail); updatePickedFolder(e.detail); setShowPicker(); } }
+				onPicked={(e) => { updatePickedFolder(e.detail, `${showPicker}Folder`); setShowPicker(); } }
 				onCanceled={() => { console.log("Picker was canceled"); setShowPicker(); } }
 			/>}
 		</AppShell>
